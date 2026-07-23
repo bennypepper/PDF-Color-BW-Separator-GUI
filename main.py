@@ -1,98 +1,104 @@
 import pymupdf as fitz
 import numpy as np
 from tqdm import tqdm
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
 
 
-def is_color_image(image, saturation_threshold=0.35, color_fraction_threshold=0.001):
-    image = image.convert('RGB')
-    pixels = np.array(image) / 255.0  # 归一化像素值到[0,1]范围
+def is_color_image_array(pixels_uint8, saturation_threshold=0.35, color_fraction_threshold=0.001):
+    """
+    Direct NumPy buffer color analysis without PIL/PNG overhead.
+    """
+    arr = pixels_uint8[:, :, :3].astype(np.float32)
+    max_c = np.max(arr, axis=2)
+    min_c = np.min(arr, axis=2)
+    delta = max_c - min_c
 
-    # 将RGB转换为HSV
-    max_rgb = np.max(pixels, axis=2)
-    min_rgb = np.min(pixels, axis=2)
-    delta = max_rgb - min_rgb
-
-    # 饱和度
-    saturation = delta / (max_rgb + 1e-7)  # 防止除以零
-
-    # 判断饱和度大于阈值的彩色像素
+    saturation = delta / (max_c + 1e-5)
     color_pixels = saturation > saturation_threshold
     color_fraction = np.mean(color_pixels)
 
     return color_fraction > color_fraction_threshold
 
 
-def is_color_page(page):
+def is_color_page(page, saturation_threshold=0.35, color_fraction_threshold=0.001):
     """
-    Check if a page is a color page.
+    Fast color page check using direct pixmap memory buffer.
     """
-    # Render page to a pixmap
-    pix = page.get_pixmap()
-    # Convert pixmap to an image
-    img = pix.tobytes("png")
+    pix = page.get_pixmap(colorspace=fitz.csRGB)
+    arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape((pix.height, pix.width, 3))
+    return is_color_image_array(arr, saturation_threshold, color_fraction_threshold)
 
 
-    # Create an image object using PIL
-    from PIL import Image
-    from io import BytesIO
-    image = Image.open(BytesIO(img))
-
-    return is_color_image(image)
-
-
-def split_pdf(input_pdf_path, output_color_pdf_path, output_bw_pdf_path, is_double_sided_printing):
-    # Open the input PDF
+def analyze_pdf_color_pages(input_pdf_path, saturation_threshold=0.35, color_fraction_threshold=0.001, max_workers=None):
+    """
+    Parallel multi-core scan of all pages in a PDF file.
+    """
     doc = fitz.open(input_pdf_path)
+    total_pages = len(doc)
 
-    # Create new PDFs for color and black & white pages
-    color_doc = fitz.open()
-    bw_doc = fitz.open()
-
-    # Save color and bw pages number
-    color_pages = []
-    bw_pages = []
-
-    # Iterate over each page in the input PDF
-    for page_num in tqdm(range(len(doc))):
+    def process_page(page_num):
         page = doc.load_page(page_num)
+        is_color = is_color_page(page, saturation_threshold, color_fraction_threshold)
+        return page_num, is_color
 
-        # Check if the page is a color page
-        if is_color_page(page):
-            color_pages.append(page_num)
+    color_pages = []
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(process_page, p): p for p in range(total_pages)}
+        for future in tqdm(as_completed(futures), total=total_pages, desc="Scanning PDF"):
+            page_num, is_color = future.result()
+            if is_color:
+                color_pages.append(page_num)
 
-    # Handle double-sided printing.
-    if is_double_sided_printing:
-        for page_num in color_pages:
-            if page_num % 2 == 0 and page_num + 1 not in color_pages and page_num + 1 < len(doc):
-                color_pages.append(page_num + 1)
-            if page_num % 2 == 1 and page_num - 1 not in color_pages and page_num - 1 > 0:
-                color_pages.append(page_num - 1)
-
-    # Insert BW Pages
-    for page_num in range(len(doc)):
-        if page_num not in color_pages:
-            bw_pages.append(page_num)
-
-    # Insert PDF pages
-    for page_num in sorted(color_pages):
-        color_doc.insert_pdf(doc, from_page=page_num, to_page=page_num)
-
-    for page_num in sorted(bw_pages):
-        bw_doc.insert_pdf(doc, from_page=page_num, to_page=page_num)
-
-    # Save the new PDFs
-    color_doc.save(output_color_pdf_path)
-    bw_doc.save(output_bw_pdf_path)
-
-    # Close all documents
     doc.close()
-    color_doc.close()
-    bw_doc.close()
+    return total_pages, sorted(color_pages)
+
+
+def split_pdf(input_pdf_path, output_color_pdf_path, output_bw_pdf_path, is_double_sided_printing=True, saturation_threshold=0.35, color_fraction_threshold=0.001):
+    doc = fitz.open(input_pdf_path)
+    total_pages, color_pages = analyze_pdf_color_pages(
+        input_pdf_path,
+        saturation_threshold=saturation_threshold,
+        color_fraction_threshold=color_fraction_threshold
+    )
+
+    color_set = set(color_pages)
+
+    # Handle double-sided printing paired pages
+    if is_double_sided_printing:
+        for page_num in list(color_pages):
+            if page_num % 2 == 0 and page_num + 1 not in color_set and page_num + 1 < total_pages:
+                color_set.add(page_num + 1)
+            if page_num % 2 == 1 and page_num - 1 not in color_set and page_num - 1 >= 0:
+                color_set.add(page_num - 1)
+
+    final_color_pages = sorted(list(color_set))
+    final_bw_pages = [p for p in range(total_pages) if p not in color_set]
+
+    # Export Color PDF
+    if final_color_pages:
+        color_doc = fitz.open()
+        for p in final_color_pages:
+            color_doc.insert_pdf(doc, from_page=p, to_page=p)
+        color_doc.save(output_color_pdf_path)
+        color_doc.close()
+
+    # Export BW PDF
+    if final_bw_pages:
+        bw_doc = fitz.open()
+        for p in final_bw_pages:
+            bw_doc.insert_pdf(doc, from_page=p, to_page=p)
+        bw_doc.save(output_bw_pdf_path)
+        bw_doc.close()
+
+    doc.close()
+
 
 if __name__ == '__main__':
-    INPUT_PDF_PATH = 'example.pdf'  # 待转换的PDF路径
-    OUTPUT_COLOR_PDF_PATH = 'color_pages.pdf'  # 彩色部分PDF输出路径
-    OUTPUT_BW_PDF_PATH = 'bw_pages.pdf'  # 黑白部分PDF输出路径
-    IS_DOUBLE_SIDED_PRINTING = True  # 是否双面打印
+    INPUT_PDF_PATH = 'example.pdf'
+    OUTPUT_COLOR_PDF_PATH = 'color_pages.pdf'
+    OUTPUT_BW_PDF_PATH = 'bw_pages.pdf'
+    IS_DOUBLE_SIDED_PRINTING = True
 
-    split_pdf(INPUT_PDF_PATH, OUTPUT_COLOR_PDF_PATH, OUTPUT_BW_PDF_PATH, IS_DOUBLE_SIDED_PRINTING)
+    if os.path.exists(INPUT_PDF_PATH):
+        split_pdf(INPUT_PDF_PATH, OUTPUT_COLOR_PDF_PATH, OUTPUT_BW_PDF_PATH, IS_DOUBLE_SIDED_PRINTING)
