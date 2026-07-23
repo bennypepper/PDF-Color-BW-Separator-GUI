@@ -24,6 +24,19 @@ Download the standalone Windows application directly from the **[GitHub Releases
 
 ---
 
+## Sensitivity Threshold Cheatsheet
+
+The application includes an **Advanced Sensitivity Panel** (`Advanced Sensitivity` button in the GUI) to adjust detection behavior depending on your document type:
+
+| Use Case / Goal | Saturation Threshold | Color Pixel Fraction | Description / Expected Behavior |
+| :--- | :---: | :---: | :--- |
+| **Default (Balanced)** | `0.35` | `0.0010` *(0.1%)* | Standard detection. Accurately catches color diagrams, charts, photos, and colored headers. |
+| **Strict Color Only**<br>*(Ignore pastel tones & watermarks)* | `0.45` – `0.50` | `0.0030` – `0.0050` *(0.3% – 0.5%)* | Treats soft lavender/beige backgrounds, pastel highlights, and small corner logos as black-and-white. |
+| **High Sensitivity**<br>*(Catch tiny logos, links & beige tones)* | `0.20` – `0.25` | `0.0003` – `0.0005` *(0.03% – 0.05%)* | Detects 1-pixel thin blue hyperlinks, small colored stamps, faint cream/beige tints, and subtle graphics. |
+| **Ignore Corner Stamps / Logos Only** | `0.35` | `0.0030` *(0.3%)* | Keeps standard color detection but ignores small header/footer logos that occupy under 0.3% of the page area. |
+
+---
+
 ## Cross-Platform Compatibility (macOS & Linux)
 
 While `PDF_Color_BW_Separator.exe` is pre-compiled specifically for Windows, the Python source code (`gui.py`) is **100% cross-platform** and runs natively on **Windows, macOS (Intel & Apple Silicon), and Linux**.
