@@ -15,7 +15,9 @@ This version expands upon the original work by introducing a modern CustomTkinte
 
 ---
 
-## Quick Start (Executable & Launcher)
+## Quick Start (Downloads & Executable)
+
+Download the standalone Windows application directly from the **[GitHub Releases Page](https://github.com/bennypepper/PDF-Color-BW-Separator-GUI/releases/tag/v2.0.0)**.
 
 To run the application without installing Python dependencies, double-click either of the following files:
 
