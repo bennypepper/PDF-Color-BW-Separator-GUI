@@ -19,10 +19,31 @@ This version expands upon the original work by introducing a modern CustomTkinte
 
 Download the standalone Windows application directly from the **[GitHub Releases Page](https://github.com/bennypepper/PDF-Color-BW-Separator-GUI/releases/tag/v2.0.0)**.
 
-To run the application without installing Python dependencies, double-click either of the following files:
+- **`PDF_Color_BW_Separator.exe`** (Standalone Windows Executable)
+- **`Run_App.bat`** (Batch Launcher for Windows)
 
-1. `PDF_Color_BW_Separator.exe` (Standalone Windows Executable)
-2. `Run_App.bat` (Batch Launcher)
+---
+
+## Cross-Platform Compatibility (macOS & Linux)
+
+While `PDF_Color_BW_Separator.exe` is pre-compiled specifically for Windows, the Python source code (`gui.py`) is **100% cross-platform** and runs natively on **Windows, macOS (Intel & Apple Silicon), and Linux**.
+
+### Running Source on macOS / Linux:
+1. Install Python 3.9+ and required dependencies:
+   ```bash
+   pip3 install -r requirements.txt
+   ```
+2. Launch the application:
+   ```bash
+   python3 gui.py
+   ```
+
+### Building Native Executables on macOS / Linux:
+To compile a native executable bundle (`.app` on macOS or Linux binary) for your specific operating system:
+```bash
+pip3 install pyinstaller
+pyinstaller --noconsole --onefile --name "PDF_Color_BW_Separator" --collect-all customtkinter gui.py
+```
 
 ---
 
@@ -63,8 +84,8 @@ To run the application directly from Python source code:
 
 - `PDF_Color_BW_Separator.exe` - Standalone Windows executable
 - `Run_App.bat` - 1-Click Windows batch launcher
-- `gui.py` - CustomTkinter GUI application source
-- `main.py` - Core PDF scanning and splitting library
+- `gui.py` - CustomTkinter GUI application source (Cross-Platform)
+- `main.py` - Core PDF scanning and splitting library (Cross-Platform)
 - `example.pdf` - Public domain sample PDF (The Tale of Peter Rabbit)
 - `requirements.txt` - Python dependencies list
 - `README.md` - Application documentation
