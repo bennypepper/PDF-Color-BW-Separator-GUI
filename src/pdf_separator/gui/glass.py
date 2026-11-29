@@ -207,6 +207,7 @@ class TopScrollFade(QWidget):
     def __init__(self, tokens: ThemeTokens, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._tokens = tokens
+        self._fade_enabled = True
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
@@ -214,7 +215,13 @@ class TopScrollFade(QWidget):
         self._tokens = tokens
         self.update()
 
+    def set_fade_enabled(self, enabled: bool) -> None:
+        self._fade_enabled = bool(enabled)
+        self.update()
+
     def paintEvent(self, event) -> None:  # noqa: N802
+        if not self._fade_enabled:
+            return
         p = QPainter(self)
         base = QColor(self._tokens.canvas)
         grad = QLinearGradient(0, 0, 0, self.height())

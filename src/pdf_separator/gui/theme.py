@@ -63,15 +63,13 @@ class ThemeTokens:
         if self.solid:
             return 1.0
         if role == "popover":
-            return 0.93
+            return 0.88
         if role == "dialog":
-            return 0.96
+            return 0.92
         if role == "inspector":
-            return min(1.0, self.tint + 0.16)
-        # Floating toolbar / summary / zoom over scrolling white PDF pages:
-        # Dark glass gets +0.12 extra tint for effortless legibility when white pages pass beneath
-        extra = 0.12 if self.mode == "dark" else 0.0
-        return min(1.0, self.tint + extra)
+            return min(0.92, self.tint + 0.14)
+        extra = 0.08 if self.mode == "dark" else 0.0
+        return min(0.92, self.tint + extra)
 
     def glass_fill_qcolor(self, *, role: str) -> QColor:
         c = QColor(self.solid_surface)
@@ -79,9 +77,9 @@ class ThemeTokens:
         return c
 
 
-def get_tokens(mode: str, *, tint: float = 0.76, solid: bool = False) -> ThemeTokens:
+def get_tokens(mode: str, *, tint: float = 0.54, solid: bool = False) -> ThemeTokens:
     """Return Light or Dark ThemeTokens tuned with the user's glass tint & solid settings."""
-    clamped_tint = max(0.45, min(0.95, float(tint)))
+    clamped_tint = max(0.20, min(0.92, float(tint)))
     if mode == "dark":
         return ThemeTokens(
             mode="dark",
@@ -129,12 +127,13 @@ def get_tokens(mode: str, *, tint: float = 0.76, solid: bool = False) -> ThemeTo
     )
 
 
-def build_stylesheet(t: ThemeTokens) -> str:
+def build_stylesheet(t: ThemeTokens, *, transparent_window: bool = False) -> str:
     """Build clean, border-restrained stylesheet matching the redesign mockup."""
     scroll_handle = "rgba(0, 0, 0, 0.22)" if t.mode == "light" else "rgba(255, 255, 255, 0.22)"
     scroll_hover = "rgba(0, 0, 0, 0.38)" if t.mode == "light" else "rgba(255, 255, 255, 0.38)"
     tooltip_bg = "#16181B" if t.mode == "light" else "#F3F4F6"
     tooltip_fg = "#FFFFFF" if t.mode == "light" else "#16181B"
+    win_bg = "transparent" if transparent_window else t.canvas
 
     return f"""
     QWidget {{
@@ -144,7 +143,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QMainWindow {{
-        background-color: {t.canvas};
+        background-color: {win_bg};
     }}
 
     QLabel {{

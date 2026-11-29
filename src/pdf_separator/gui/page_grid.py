@@ -59,6 +59,7 @@ class PageGridArea(QAbstractScrollArea):
         self._selected_page: int | None = None
         self._hover_idx: int | None = None  # index inside _visible_pages
         self._target_thumb_size: int = 160
+        self._transparent_canvas: bool = False
 
         self._cols: int = 4
         self._card_w: float = 160.0
@@ -81,6 +82,10 @@ class PageGridArea(QAbstractScrollArea):
 
     def set_tokens(self, tokens: ThemeTokens) -> None:
         self._tokens = tokens
+        self.viewport().update()
+
+    def set_transparent_canvas(self, transparent: bool) -> None:
+        self._transparent_canvas = bool(transparent)
         self.viewport().update()
 
     def set_document(self, telemetries: list[PageTelemetry], summary: ClassificationSummary) -> None:
@@ -336,7 +341,8 @@ class PageGridArea(QAbstractScrollArea):
         t = self._tokens
         vw = self.viewport().width()
         vh = self.viewport().height()
-        p.fillRect(0, 0, vw, vh, QColor(t.canvas))
+        if not self._transparent_canvas:
+            p.fillRect(0, 0, vw, vh, QColor(t.canvas))
 
         if self._summary is None or not self._visible_pages:
             self._paint_empty(p, vw, vh)

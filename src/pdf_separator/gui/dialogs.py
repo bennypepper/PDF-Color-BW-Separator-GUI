@@ -301,7 +301,7 @@ class SettingsDialog(QDialog):
         lay.addWidget(lbl_g)
 
         self._sl_tint = QSlider(Qt.Orientation.Horizontal)
-        self._sl_tint.setRange(45, 95)
+        self._sl_tint.setRange(20, 92)
         self._sl_tint.setValue(int(round(tint * 100)))
         self._sl_tint.setCursor(Qt.CursorShape.PointingHandCursor)
         self._sl_tint.valueChanged.connect(lambda v: self.glassTintChanged.emit(v / 100.0))

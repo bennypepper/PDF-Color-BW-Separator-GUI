@@ -8,12 +8,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import (
+    QColor,
     QDesktopServices,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDropEvent,
     QFontMetrics,
     QKeySequence,
+    QPainter,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -56,7 +58,10 @@ from pdf_separator.gui.icons import create_app_icon, create_app_icon_pixmap, mak
 from pdf_separator.gui.inspector import InspectorPanel
 from pdf_separator.gui.page_grid import PageGridArea
 from pdf_separator.gui.theme import ThemeTokens, build_stylesheet, get_tokens
-from pdf_separator.gui.win_backdrop import apply_native_window_theme
+from pdf_separator.gui.win_backdrop import (
+    apply_native_acrylic_backdrop,
+    is_win11_acrylic_supported,
+)
 from pdf_separator.gui.workers import AnalyzeRunner, ExportRunner, PreviewRunner
 from pdf_separator.presets import DetectionSettings
 
@@ -92,13 +97,19 @@ class PDFSeparatorWindow(QMainWindow):
     def __init__(self, initial_theme: str = "system") -> None:
         super().__init__()
         self._theme_pref = initial_theme if initial_theme in ("system", "light", "dark") else "system"
-        self._glass_tint: float = 0.76
+        self._glass_tint: float = 0.54
         self._solid_panels: bool = False
+        self._native_acrylic_supported: bool = is_win11_acrylic_supported()
+        self._acrylic_active: bool = False
         self._inspector_open: bool = True
         self._inspector_width: int = 348
         self._grayscale_default: bool = False
 
         self._tokens: ThemeTokens = self._resolve_tokens()
+
+        if self._native_acrylic_supported:
+            # Required so Windows 11 DWM Acrylic blur shines cleanly through the window!
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self.setWindowTitle(__app_name__)
         self.setWindowIcon(create_app_icon())
@@ -140,12 +151,14 @@ class PDFSeparatorWindow(QMainWindow):
     # ── UI Construction ─────────────────────────────────────────────────────
     def _build_ui(self) -> None:
         self._stage = QWidget()
+        self._stage.setObjectName("stage")
         self.setCentralWidget(self._stage)
         stage_lay = QVBoxLayout(self._stage)
         stage_lay.setContentsMargins(0, 0, 0, 0)
         stage_lay.setSpacing(0)
 
         self._stack = QStackedWidget()
+        self._stack.setObjectName("mainStack")
         stage_lay.addWidget(self._stack)
 
         self._build_home_view()
@@ -533,13 +546,35 @@ class PDFSeparatorWindow(QMainWindow):
         self._btn_insp_toggle.style().unpolish(self._btn_insp_toggle)
         self._btn_insp_toggle.style().polish(self._btn_insp_toggle)
 
-    # ── Theme & Glass Appearance (macOS 27 Slider + Solid Fallback) ─────────
+    # ── Theme & Glass Appearance (macOS 27 Slider + Windows 11 Live Acrylic) ─
+    def _sync_native_acrylic(self) -> None:
+        want = self._native_acrylic_supported and not self._solid_panels
+        self._acrylic_active = apply_native_acrylic_backdrop(
+            int(self.winId()),
+            enabled=want,
+            dark=(self._tokens.mode == "dark"),
+        )
+        t = self._tokens
+        self.setStyleSheet(build_stylesheet(t, transparent_window=self._acrylic_active))
+        if self._acrylic_active:
+            self._home_page.setStyleSheet("QWidget#homePage { background: transparent; }")
+            self._work_page.setStyleSheet("QWidget#workPage { background: transparent; }")
+            self._stage.setStyleSheet("QWidget#stage { background: transparent; }")
+            self._stack.setStyleSheet("QStackedWidget#mainStack { background: transparent; }")
+            self._grid.set_transparent_canvas(True)
+            self._top_fade.set_fade_enabled(False)
+        else:
+            self._home_page.setStyleSheet(f"QWidget#homePage {{ background-color: {t.canvas}; }}")
+            self._work_page.setStyleSheet(f"QWidget#workPage {{ background-color: {t.canvas}; }}")
+            self._stage.setStyleSheet(f"QWidget#stage {{ background-color: {t.canvas}; }}")
+            self._stack.setStyleSheet(f"QStackedWidget#mainStack {{ background-color: {t.canvas}; }}")
+            self._grid.set_transparent_canvas(False)
+            self._top_fade.set_fade_enabled(True)
+        self.update()
+
     def _apply_tokens(self) -> None:
         self._tokens = self._resolve_tokens()
         t = self._tokens
-        self.setStyleSheet(build_stylesheet(t))
-        self._home_page.setStyleSheet(f"QWidget#homePage {{ background-color: {t.canvas}; }}")
-        self._work_page.setStyleSheet(f"QWidget#workPage {{ background-color: {t.canvas}; }}")
 
         self._grid.set_tokens(t)
         self._top_fade.set_tokens(t)
@@ -567,14 +602,26 @@ class PDFSeparatorWindow(QMainWindow):
         )
 
         self._sync_inspector_toggle_btn()
-        apply_native_window_theme(int(self.winId()), dark=(t.mode == "dark"))
+        self._sync_native_acrylic()
 
         if self._settings_dlg is not None and self._settings_dlg.isVisible():
             self._settings_dlg.refresh_tokens(t)
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._acrylic_active:
+            # Clear client surface to alpha=1 (0.4% opacity): visually 100% see-through Windows 11
+            # DWM Acrylic blur while keeping mouse clicks, scroll wheel & drag-drop solid!
+            p = QPainter(self)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+            veil = QColor(26, 28, 31, 1) if self._tokens.mode == "dark" else QColor(233, 235, 238, 1)
+            p.fillRect(self.rect(), veil)
+            p.end()
+            return
+        super().paintEvent(event)
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        apply_native_window_theme(int(self.winId()), dark=(self._tokens.mode == "dark"))
+        self._sync_native_acrylic()
         self._layout_workspace()
         self._layout_stage_overlays()
 
@@ -584,7 +631,7 @@ class PDFSeparatorWindow(QMainWindow):
             self._apply_tokens()
 
     def set_glass_tint(self, tint: float) -> None:
-        self._glass_tint = max(0.45, min(0.95, float(tint)))
+        self._glass_tint = max(0.20, min(0.92, float(tint)))
         self._apply_tokens()
 
     def set_reduce_transparency(self, solid: bool) -> None:
