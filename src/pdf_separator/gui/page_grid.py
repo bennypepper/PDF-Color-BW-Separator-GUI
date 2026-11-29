@@ -204,27 +204,25 @@ class PageCardDelegate(QStyledItemDelegate):
         path = QPainterPath()
         path.addRoundedRect(card, 7.0, 7.0)
 
-        # 1. Translucent frosted glass card surface
-        grad = QLinearGradient(card.topLeft(), card.bottomLeft())
-        if is_hover or is_selected:
-            grad.setColorAt(0.0, QColor(p.card_hover_top))
-            grad.setColorAt(1.0, QColor(p.card_hover_bottom))
-        else:
-            grad.setColorAt(0.0, QColor(p.card_top))
-            grad.setColorAt(1.0, QColor(p.card_bottom))
-        painter.fillPath(path, grad)
+        # 1. Low-tint translucent Liquid Glass card surface
+        card_fill = parse_qcolor(p.card_hover_tint if (is_hover or is_selected) else p.card_tint)
+        painter.fillPath(path, card_fill)
 
-        # 2. Neutral white specular rim (subtle accent inner indicator only when selected)
-        rim = QLinearGradient(card.topLeft(), card.bottomLeft())
-        rim.setColorAt(0.0, QColor(p.rim_top))
-        rim.setColorAt(0.5, QColor(p.rim_mid))
-        rim.setColorAt(1.0, QColor(p.rim_bottom))
-        painter.setPen(QPen(rim, 1.15))
+        # 2. Dual inset specular rim (full edge + directional top-left catchlight)
+        painter.setPen(QPen(parse_qcolor(p.glass_edge), 1.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
+        spec = QLinearGradient(card.topLeft(), card.bottomRight())
+        spec.setColorAt(0.0, parse_qcolor(p.glass_specular))
+        spec.setColorAt(0.30, QColor(255, 255, 255, 0))
+        spec.setColorAt(0.75, QColor(255, 255, 255, 0))
+        spec.setColorAt(1.0, parse_qcolor(p.glass_specular_bounce))
+        painter.setPen(QPen(spec, 1.1))
+        painter.drawRoundedRect(card.adjusted(0.8, 0.8, -0.8, -0.8), 6.2, 6.2)
+
         if is_selected:
-            sel_pen = QPen(QColor(p.primary_bg), 1.8)
+            sel_pen = QPen(parse_qcolor(p.track_fill), 1.8)
             painter.setPen(sel_pen)
             painter.drawRoundedRect(card.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0)
 

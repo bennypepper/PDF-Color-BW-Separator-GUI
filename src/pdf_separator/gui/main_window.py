@@ -61,11 +61,17 @@ def _find_sample_pdf() -> Path | None:
 class AboutGlassDialog(QDialog):
     """Frosted Liquid Glass About dialog with attribution and keyboard shortcuts."""
 
-    def __init__(self, theme_mode: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        theme_mode: str,
+        parent: QWidget | None = None,
+        *,
+        solid: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"About {__app_name__}")
         self.setFixedSize(470, 390)
-        palette = get_palette(theme_mode)
+        palette = get_palette(theme_mode, solid=solid)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -131,7 +137,8 @@ class PDFSeparatorWindow(QMainWindow):
     def __init__(self, initial_theme: str = "light") -> None:
         super().__init__()
         self._theme_mode = initial_theme if initial_theme in ("light", "dark") else "light"
-        self._palette = get_palette(self._theme_mode)
+        self._solid_panels = False
+        self._palette = get_palette(self._theme_mode, solid=self._solid_panels)
 
         self.setWindowTitle(__app_name__)
         self.setWindowIcon(create_app_icon())
@@ -205,6 +212,12 @@ class PDFSeparatorWindow(QMainWindow):
         self._btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_open.clicked.connect(self.browse_pdf)
         top_lay.addWidget(self._btn_open)
+
+        self._btn_glass_mode = QPushButton("Glass")
+        self._btn_glass_mode.setToolTip("Switch between Clear Liquid Glass and Solid Panels (reduced transparency)")
+        self._btn_glass_mode.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_glass_mode.clicked.connect(self.toggle_solid_panels)
+        top_lay.addWidget(self._btn_glass_mode)
 
         self._btn_theme = QPushButton("Dark")
         self._btn_theme.setToolTip("Toggle Light / Dark Liquid Glass theme")
@@ -459,9 +472,11 @@ class PDFSeparatorWindow(QMainWindow):
         return super().eventFilter(watched, event)
 
     # ── Theme Management ────────────────────────────────────────────────────
-    def apply_theme(self, mode: str) -> None:
+    def apply_theme(self, mode: str, *, solid: bool | None = None) -> None:
         self._theme_mode = mode if mode in ("light", "dark") else "light"
-        self._palette = get_palette(self._theme_mode)
+        if solid is not None:
+            self._solid_panels = solid
+        self._palette = get_palette(self._theme_mode, solid=self._solid_panels)
         self.setStyleSheet(build_stylesheet(self._palette))
 
         self._canvas.set_palette_tokens(self._palette)
@@ -482,6 +497,7 @@ class PDFSeparatorWindow(QMainWindow):
         self._btn_copy_color.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
         self._btn_copy_bw.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
         self._btn_save_both.setIcon(make_glyph_icon("export", p.primary_fg, 16))
+        self._btn_glass_mode.setText("Solid" if self._solid_panels else "Glass")
         if self._theme_mode == "light":
             self._btn_theme.setText("Dark")
             self._btn_theme.setIcon(make_glyph_icon("moon", p.ink_primary, 16))
@@ -495,6 +511,9 @@ class PDFSeparatorWindow(QMainWindow):
         # Refresh active selected page badge with new palette colors
         if self._summary is not None and self._selected_page_index is not None:
             self._inspector.set_selected_page(self._summary.pages[self._selected_page_index])
+
+    def toggle_solid_panels(self) -> None:
+        self.apply_theme(self._theme_mode, solid=not self._solid_panels)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -990,7 +1009,7 @@ class PDFSeparatorWindow(QMainWindow):
             self._lbl_ranges_hint.setText(f"Color: {c_rng}   |   B&W: {b_rng}")
 
     def show_about_dialog(self) -> None:
-        dlg = AboutGlassDialog(self._theme_mode, self)
+        dlg = AboutGlassDialog(self._theme_mode, self, solid=self._solid_panels)
         dlg.exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802

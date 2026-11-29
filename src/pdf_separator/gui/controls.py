@@ -12,7 +12,7 @@ from pdf_separator.gui.theme import GlassPalette, parse_qcolor
 
 
 class GlassCheckBox(QCheckBox):
-    """Crisp monochrome squarish checkbox (Obsidian on Light, Pure Alabaster on Dark)."""
+    """Apple Liquid Glass translucent pill toggle switch (matching iOS Settings glass switches)."""
 
     def __init__(self, text: str, palette: GlassPalette, parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
@@ -25,40 +25,56 @@ class GlassCheckBox(QCheckBox):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetrics(self.font())
-        return QSize(26 + fm.horizontalAdvance(self.text()) + 6, max(20, fm.height() + 4))
+        return QSize(42 + fm.horizontalAdvance(self.text()) + 6, max(22, fm.height() + 4))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         pal = self._palette
 
-        box_size = 15.0
-        by = (self.height() - box_size) / 2.0
-        box = QRectF(1.0, by, box_size, box_size)
+        pill_w, pill_h = 34.0, 19.0
+        py = (self.height() - pill_h) / 2.0
+        pill = QRectF(1.0, py, pill_w, pill_h)
+        r = pill_h / 2.0
 
         if self.isChecked():
-            p.setPen(QPen(QColor(pal.primary_bg), 1.3))
-            p.setBrush(QColor(pal.primary_bg))
-            p.drawRoundedRect(box, 4.0, 4.0)
-            check_pen = QPen(
-                QColor(pal.primary_fg),
-                1.9,
-                Qt.PenStyle.SolidLine,
-                Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
+            track_fill = (
+                QColor(18, 18, 22, 195)
+                if pal.mode == "light"
+                else QColor(255, 255, 255, 96)
             )
-            p.setPen(check_pen)
-            p.drawLine(QPointF(box.left() + 3.4, box.top() + 7.8), QPointF(box.left() + 6.3, box.top() + 10.8))
-            p.drawLine(QPointF(box.left() + 6.3, box.top() + 10.8), QPointF(box.left() + 11.8, box.top() + 4.4))
+            edge = (
+                QColor(255, 255, 255, 110)
+                if pal.mode == "light"
+                else QColor(255, 255, 255, 130)
+            )
+            thumb_x = pill.right() - pill_h + 2.5
         else:
-            bg = QColor(255, 255, 255, 165) if pal.mode == "light" else QColor(255, 255, 255, 20)
-            border = QColor(0, 0, 0, 72) if pal.mode == "light" else QColor(255, 255, 255, 76)
-            p.setPen(QPen(border, 1.3))
-            p.setBrush(bg)
-            p.drawRoundedRect(box, 4.0, 4.0)
+            track_fill = (
+                QColor(0, 0, 0, 34)
+                if pal.mode == "light"
+                else QColor(255, 255, 255, 26)
+            )
+            edge = (
+                QColor(255, 255, 255, 145)
+                if pal.mode == "light"
+                else QColor(255, 255, 255, 58)
+            )
+            thumb_x = pill.left() + 2.5
+
+        p.setPen(QPen(edge, 1.0))
+        p.setBrush(track_fill)
+        p.drawRoundedRect(pill, r, r)
+
+        # Crisp luminous glass knob
+        knob_d = pill_h - 5.0
+        knob = QRectF(thumb_x, pill.top() + 2.5, knob_d, knob_d)
+        p.setPen(QPen(QColor(0, 0, 0, 28), 0.7))
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawEllipse(knob)
 
         p.setPen(QColor(pal.ink_primary if self.isEnabled() else pal.ink_subtle))
-        text_rect = QRectF(box.right() + 8.0, 0.0, self.width() - box.right() - 10.0, self.height())
+        text_rect = QRectF(pill.right() + 9.0, 0.0, self.width() - pill.right() - 10.0, self.height())
         p.drawText(text_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self.text())
         p.end()
 
@@ -183,7 +199,7 @@ class _SteppedTrack(QWidget):
         p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, x1 - x0, rail_h), 1.8, 1.8)
 
         # 2. Monochrome active filled segment
-        p.setBrush(parse_qcolor(self._palette.primary_bg))
+        p.setBrush(parse_qcolor(self._palette.track_fill))
         if cur_x > x0:
             p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, cur_x - x0, rail_h), 1.8, 1.8)
 
@@ -233,17 +249,17 @@ class _SteppedTrack(QWidget):
         hw, hh = (12.0, 16.0) if (self._hovered or self._dragging or self.hasFocus()) else (11.0, 15.0)
         handle_rect = QRectF(cur_x - hw / 2, rail_y - hh / 2, hw, hh)
         if self.hasFocus() or self._dragging:
-            halo = QColor(self._palette.primary_bg)
+            halo = parse_qcolor(self._palette.track_fill)
             halo.setAlpha(42)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(halo)
             p.drawRoundedRect(handle_rect.adjusted(-2.5, -2.5, 2.5, 2.5), 5.0, 5.0)
 
-        p.setBrush(QColor(self._palette.handle_bg))
-        p.setPen(QPen(QColor(self._palette.handle_border), 1.5))
+        p.setBrush(parse_qcolor(self._palette.handle_bg))
+        p.setPen(QPen(parse_qcolor(self._palette.handle_border), 1.5))
         p.drawRoundedRect(handle_rect, 3.5, 3.5)
 
-        p.setPen(QPen(QColor(self._palette.handle_grip), 1.1))
+        p.setPen(QPen(parse_qcolor(self._palette.handle_grip), 1.1))
         p.drawLine(QPointF(cur_x, rail_y - 3.0), QPointF(cur_x, rail_y + 3.0))
 
         p.end()

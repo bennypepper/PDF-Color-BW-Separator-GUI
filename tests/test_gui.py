@@ -79,9 +79,13 @@ def test_gui_landing_workbench_presets_overrides_theme_and_export(qapp, tmp_path
     win.copy_ranges("color")
     assert QApplication.clipboard().text() == "2"
 
-    # Toggle Light -> Dark Liquid Glass theme & Inspector color-pixel heatmap
+    # Toggle Light -> Dark Liquid Glass theme & Solid Panels accessibility fallback
     win.toggle_theme()
     assert win._theme_mode == "dark"
+    win.toggle_solid_panels()
+    assert win._solid_panels is True
+    win.toggle_solid_panels()
+    assert win._solid_panels is False
     win._inspector._chk_highlight.setChecked(True)
     _pump(150)
 

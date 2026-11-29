@@ -1,8 +1,10 @@
-"""Pure Monochrome Desktop Liquid Glass design tokens & QSS (Alabaster Light & Obsidian Dark).
+"""Authentic Apple Liquid Glass optical tokens (low-tint blur, saturate 160%, dual specular rims).
 
-Zero saturated brand-blue accents or pastel washes: legibility and visual hierarchy
-come from optical glass translucency, live backdrop blur, neutral white specular
-rims, and high-contrast monochrome ink (Obsidian on Light, Pure Alabaster on Dark).
+Follows the exact iOS 26 / iOS 27 optical Liquid Glass recipe:
+- Light tint: ~16-22% white | Dark tint: ~32-38% obsidian
+- Two separate inset highlights: full 1px --glass-edge + brighter directional --glass-specular
+- Zero blue accents; pure monochrome lighting, blur, and high-contrast ink
+- Built-in Solid Panels accessibility fallback
 """
 
 from __future__ import annotations
@@ -27,48 +29,41 @@ def parse_qcolor(spec: str) -> QColor:
 
 @dataclass(frozen=True)
 class GlassPalette:
-    """Calibrated monochrome optical tokens for desktop squarish Liquid Glass."""
+    """Calibrated optical tokens for desktop squarish Liquid Glass."""
 
     mode: str  # "light" or "dark"
+    solid: bool  # True = accessibility reduced-transparency solid panels
 
-    # Neutral Architectural Studio Backdrop (subtle light depth, zero colored wash)
+    # Backdrop base
     canvas_base: str
-    orb_colors: tuple[tuple[str, float, float, float, float], ...]  # (hex, alpha, cx, cy, radius)
 
-    # Floating Glass Chrome (true translucent frost over live blur)
-    chrome_top: str
-    chrome_bottom: str
+    # True low-tint Liquid Glass fills (or opaque fallback when solid=True)
+    chrome_tint: str
+    panel_tint: str
+    card_tint: str
+    card_hover_tint: str
 
-    # Side Inspector / Elevated Panel Glass
-    panel_top: str
-    panel_bottom: str
-
-    # Thumbnail Tile Glass
-    card_top: str
-    card_bottom: str
-    card_hover_top: str
-    card_hover_bottom: str
-
-    # Neutral Specular Rim Stops
-    rim_top: str
-    rim_mid: str
-    rim_bottom: str
+    # Dual Inset Specular Highlights (Edge Ring + Directional Specular Light Source)
+    glass_edge: str
+    glass_specular: str
+    glass_specular_bounce: str
 
     # Hairline Dividers
     divider: str
 
-    # High-Contrast Monochrome Ink (WCAG AA+)
+    # High-Contrast Monochrome Ink
     ink_primary: str
     ink_secondary: str
     ink_subtle: str
 
-    # Monochrome Primary Controls (Obsidian in Light, Alabaster White in Dark)
+    # Sculpted Primary Glass Emphasis (NO bright blue; pure optical light & ink)
     primary_bg: str
     primary_hover: str
     primary_fg: str
+    primary_border: str
     primary_soft_bg: str
 
-    # Quiet Frosted Semantic Micro-Badges (dot + text, never loud neon blocks)
+    # Quiet Frosted Semantic Micro-Badges
     badge_color_bg: str
     badge_color_fg: str
     badge_color_dot: str
@@ -81,10 +76,10 @@ class GlassPalette:
     badge_manual_bg: str
     badge_manual_fg: str
 
-    # Destructive / Cancel text
+    # Destructive text
     danger_fg: str
 
-    # Glass Buttons & Active States
+    # Secondary Glass Buttons & Active States
     btn_bg: str
     btn_hover: str
     btn_pressed: str
@@ -92,8 +87,9 @@ class GlassPalette:
     btn_active_bg: str
     btn_active_fg: str
 
-    # Stepped Slider Track, Ticks & Handle (Pure Monochrome)
+    # Stepped Slider Track, Ticks & Handle
     track_bg: str
+    track_fill: str
     tick_color: str
     tick_default_color: str
     handle_bg: str
@@ -101,127 +97,111 @@ class GlassPalette:
     handle_grip: str
 
 
-LIGHT_PALETTE = GlassPalette(
-    mode="light",
-    canvas_base="#E6E7EB",
-    orb_colors=(
-        ("#FFFFFF", 0.72, 0.16, 0.14, 0.52),
-        ("#D2D4DC", 0.46, 0.86, 0.20, 0.46),
-        ("#F7F7FA", 0.58, 0.74, 0.84, 0.48),
-        ("#CFD2DA", 0.42, 0.18, 0.86, 0.46),
-    ),
-    chrome_top="#9EFFFFFF",       # 62% pure neutral frosted white
-    chrome_bottom="#7CF6F7F9",    # 49% translucent frost
-    panel_top="#ADFFFFFF",        # 68% crisp frosted glass for controls
-    panel_bottom="#8CF5F6F8",     # 55%
-    card_top="#96FFFFFF",         # 59%
-    card_bottom="#6EF4F5F8",      # 43%
-    card_hover_top="#CCFFFFFF",
-    card_hover_bottom="#9EF7F8FA",
-    rim_top="#FAFFFFFF",          # 98% bright top specular edge
-    rim_mid="#70FFFFFF",          # 44% soft side catchlight
-    rim_bottom="#22000000",       # subtle grounding bottom refraction line
-    divider="rgba(0, 0, 0, 0.08)",
-    ink_primary="#111113",
-    ink_secondary="#3F3F46",
-    ink_subtle="#63636B",
-    primary_bg="#141416",
-    primary_hover="#27272A",
-    primary_fg="#FFFFFF",
-    primary_soft_bg="rgba(17, 17, 19, 0.09)",
-    badge_color_bg="rgba(220, 38, 38, 0.10)",
-    badge_color_fg="#991B1B",
-    badge_color_dot="#DC2626",
-    badge_bw_bg="rgba(17, 17, 19, 0.07)",
-    badge_bw_fg="#27272A",
-    badge_bw_dot="#52525B",
-    badge_paired_bg="rgba(180, 83, 9, 0.11)",
-    badge_paired_fg="#92400E",
-    badge_paired_dot="#D97706",
-    badge_manual_bg="rgba(20, 20, 22, 0.84)",
-    badge_manual_fg="#FFFFFF",
-    danger_fg="#B91C1C",
-    btn_bg="rgba(255, 255, 255, 0.48)",
-    btn_hover="rgba(255, 255, 255, 0.78)",
-    btn_pressed="rgba(0, 0, 0, 0.08)",
-    btn_border="rgba(0, 0, 0, 0.10)",
-    btn_active_bg="rgba(255, 255, 255, 0.88)",
-    btn_active_fg="#111113",
-    track_bg="rgba(0, 0, 0, 0.13)",
-    tick_color="rgba(0, 0, 0, 0.28)",
-    tick_default_color="#111113",
-    handle_bg="#FFFFFF",
-    handle_border="#141416",
-    handle_grip="#141416",
-)
+def get_palette(mode: str, *, solid: bool = False) -> GlassPalette:
+    """Return calibrated Light or Dark Liquid Glass (or Solid accessibility) palette."""
+    if mode == "dark":
+        return GlassPalette(
+            mode="dark",
+            solid=solid,
+            canvas_base="#0B0B0D",
+            chrome_tint="rgba(22, 22, 26, 0.94)" if solid else "rgba(20, 20, 24, 0.34)",
+            panel_tint="rgba(24, 24, 28, 0.95)" if solid else "rgba(20, 20, 24, 0.38)",
+            card_tint="rgba(30, 30, 35, 0.94)" if solid else "rgba(26, 26, 31, 0.32)",
+            card_hover_tint="rgba(40, 40, 46, 0.96)" if solid else "rgba(46, 46, 54, 0.44)",
+            glass_edge="rgba(255, 255, 255, 0.16)" if solid else "rgba(255, 255, 255, 0.20)",
+            glass_specular="rgba(255, 255, 255, 0.22)" if solid else "rgba(255, 255, 255, 0.46)",
+            glass_specular_bounce="rgba(255, 255, 255, 0.10)" if solid else "rgba(255, 255, 255, 0.22)",
+            divider="rgba(255, 255, 255, 0.10)",
+            ink_primary="#F5F5F7",
+            ink_secondary="#D1D1D6",
+            ink_subtle="#98989F",
+            primary_bg="rgba(255, 255, 255, 0.90)" if solid else "rgba(255, 255, 255, 0.20)",
+            primary_hover="rgba(255, 255, 255, 1.00)" if solid else "rgba(255, 255, 255, 0.30)",
+            primary_fg="#0A0A0C" if solid else "#FFFFFF",
+            primary_border="rgba(255, 255, 255, 0.45)",
+            primary_soft_bg="rgba(255, 255, 255, 0.12)",
+            badge_color_bg="rgba(248, 113, 113, 0.16)",
+            badge_color_fg="#FCA5A5",
+            badge_color_dot="#F87171",
+            badge_bw_bg="rgba(255, 255, 255, 0.09)",
+            badge_bw_fg="#E5E5EA",
+            badge_bw_dot="#AEAEB2",
+            badge_paired_bg="rgba(251, 191, 36, 0.16)",
+            badge_paired_fg="#FDE68A",
+            badge_paired_dot="#FBBF24",
+            badge_manual_bg="rgba(245, 245, 247, 0.88)",
+            badge_manual_fg="#0A0A0C",
+            danger_fg="#FCA5A5",
+            btn_bg="rgba(255, 255, 255, 0.07)",
+            btn_hover="rgba(255, 255, 255, 0.15)",
+            btn_pressed="rgba(255, 255, 255, 0.22)",
+            btn_border="rgba(255, 255, 255, 0.16)",
+            btn_active_bg="rgba(255, 255, 255, 0.19)",
+            btn_active_fg="#FFFFFF",
+            track_bg="rgba(255, 255, 255, 0.16)",
+            track_fill="rgba(255, 255, 255, 0.86)",
+            tick_color="rgba(255, 255, 255, 0.34)",
+            tick_default_color="#FFFFFF",
+            handle_bg="#FFFFFF",
+            handle_border="rgba(255, 255, 255, 0.90)",
+            handle_grip="#141416",
+        )
 
-
-DARK_PALETTE = GlassPalette(
-    mode="dark",
-    canvas_base="#09090B",
-    orb_colors=(
-        ("#27272D", 0.44, 0.18, 0.16, 0.50),
-        ("#1C1C21", 0.38, 0.84, 0.18, 0.46),
-        ("#222227", 0.34, 0.78, 0.86, 0.46),
-        ("#18181C", 0.36, 0.20, 0.84, 0.44),
-    ),
-    chrome_top="#94202024",       # 58% smoked neutral obsidian glass
-    chrome_bottom="#73121215",    # 45%
-    panel_top="#A61E1E22",        # 65% smoked glass for crisp controls
-    panel_bottom="#85111114",     # 52%
-    card_top="#70242428",         # 44%
-    card_bottom="#52161619",      # 32%
-    card_hover_top="#942C2C32",
-    card_hover_bottom="#701E1E22",
-    rim_top="#3DFFFFFF",          # 24% refined white top specular rim
-    rim_mid="#14FFFFFF",          # 8% subtle sides
-    rim_bottom="#24FFFFFF",       # 14% bottom bounce
-    divider="rgba(255, 255, 255, 0.09)",
-    ink_primary="#F5F5F7",
-    ink_secondary="#C7C7CC",
-    ink_subtle="#8E8E93",
-    primary_bg="#F5F5F7",
-    primary_hover="#FFFFFF",
-    primary_fg="#0A0A0C",
-    primary_soft_bg="rgba(255, 255, 255, 0.13)",
-    badge_color_bg="rgba(248, 113, 113, 0.15)",
-    badge_color_fg="#FCA5A5",
-    badge_color_dot="#F87171",
-    badge_bw_bg="rgba(255, 255, 255, 0.08)",
-    badge_bw_fg="#E4E4E7",
-    badge_bw_dot="#A1A1AA",
-    badge_paired_bg="rgba(251, 191, 36, 0.15)",
-    badge_paired_fg="#FDE68A",
-    badge_paired_dot="#FBBF24",
-    badge_manual_bg="rgba(245, 245, 247, 0.90)",
-    badge_manual_fg="#0A0A0C",
-    danger_fg="#FCA5A5",
-    btn_bg="rgba(255, 255, 255, 0.07)",
-    btn_hover="rgba(255, 255, 255, 0.14)",
-    btn_pressed="rgba(255, 255, 255, 0.20)",
-    btn_border="rgba(255, 255, 255, 0.13)",
-    btn_active_bg="rgba(255, 255, 255, 0.18)",
-    btn_active_fg="#FFFFFF",
-    track_bg="rgba(255, 255, 255, 0.16)",
-    tick_color="rgba(255, 255, 255, 0.30)",
-    tick_default_color="#F5F5F7",
-    handle_bg="#F5F5F7",
-    handle_border="#FFFFFF",
-    handle_grip="#0A0A0C",
-)
-
-
-def get_palette(mode: str) -> GlassPalette:
-    return DARK_PALETTE if mode == "dark" else LIGHT_PALETTE
+    return GlassPalette(
+        mode="light",
+        solid=solid,
+        canvas_base="#D8DAE0",
+        chrome_tint="rgba(246, 246, 249, 0.94)" if solid else "rgba(255, 255, 255, 0.18)",
+        panel_tint="rgba(248, 248, 251, 0.95)" if solid else "rgba(255, 255, 255, 0.24)",
+        card_tint="rgba(252, 252, 254, 0.94)" if solid else "rgba(255, 255, 255, 0.26)",
+        card_hover_tint="rgba(255, 255, 255, 0.98)" if solid else "rgba(255, 255, 255, 0.44)",
+        glass_edge="rgba(0, 0, 0, 0.10)" if solid else "rgba(255, 255, 255, 0.42)",
+        glass_specular="rgba(255, 255, 255, 0.70)" if solid else "rgba(255, 255, 255, 0.82)",
+        glass_specular_bounce="rgba(0, 0, 0, 0.08)" if solid else "rgba(255, 255, 255, 0.48)",
+        divider="rgba(0, 0, 0, 0.09)",
+        ink_primary="#0E0E10",
+        ink_secondary="#333338",
+        ink_subtle="#585860",
+        primary_bg="rgba(18, 18, 22, 0.92)" if solid else "rgba(18, 18, 22, 0.78)",
+        primary_hover="rgba(18, 18, 22, 1.00)" if solid else "rgba(18, 18, 22, 0.90)",
+        primary_fg="#FFFFFF",
+        primary_border="rgba(255, 255, 255, 0.34)",
+        primary_soft_bg="rgba(0, 0, 0, 0.08)",
+        badge_color_bg="rgba(220, 38, 38, 0.11)",
+        badge_color_fg="#991B1B",
+        badge_color_dot="#DC2626",
+        badge_bw_bg="rgba(0, 0, 0, 0.07)",
+        badge_bw_fg="#1F1F23",
+        badge_bw_dot="#52525B",
+        badge_paired_bg="rgba(180, 83, 9, 0.12)",
+        badge_paired_fg="#92400E",
+        badge_paired_dot="#D97706",
+        badge_manual_bg="rgba(18, 18, 22, 0.82)",
+        badge_manual_fg="#FFFFFF",
+        danger_fg="#B91C1C",
+        btn_bg="rgba(255, 255, 255, 0.28)",
+        btn_hover="rgba(255, 255, 255, 0.50)",
+        btn_pressed="rgba(255, 255, 255, 0.65)",
+        btn_border="rgba(255, 255, 255, 0.52)",
+        btn_active_bg="rgba(255, 255, 255, 0.66)",
+        btn_active_fg="#0E0E10",
+        track_bg="rgba(0, 0, 0, 0.14)",
+        track_fill="rgba(18, 18, 22, 0.84)",
+        tick_color="rgba(0, 0, 0, 0.30)",
+        tick_default_color="#0E0E10",
+        handle_bg="#FFFFFF",
+        handle_border="rgba(18, 18, 22, 0.78)",
+        handle_grip="#0E0E10",
+    )
 
 
 def build_stylesheet(p: GlassPalette) -> str:
-    """Build crisp, desktop-squarish (4-8px radius) pure monochrome Liquid Glass QSS."""
-    scroll_handle = "rgba(0, 0, 0, 0.22)" if p.mode == "light" else "rgba(255, 255, 255, 0.20)"
-    scroll_hover = "rgba(0, 0, 0, 0.38)" if p.mode == "light" else "rgba(255, 255, 255, 0.36)"
-    tooltip_bg = "rgba(17, 17, 19, 0.94)" if p.mode == "light" else "rgba(245, 245, 247, 0.96)"
+    """Build pure monochrome desktop Liquid Glass Qt stylesheet (6-8px squarish radii)."""
+    scroll_handle = "rgba(0, 0, 0, 0.22)" if p.mode == "light" else "rgba(255, 255, 255, 0.22)"
+    scroll_hover = "rgba(0, 0, 0, 0.38)" if p.mode == "light" else "rgba(255, 255, 255, 0.38)"
+    tooltip_bg = "rgba(18, 18, 22, 0.92)" if p.mode == "light" else "rgba(245, 245, 247, 0.94)"
     tooltip_fg = "#FFFFFF" if p.mode == "light" else "#0A0A0C"
-    primary_border = "rgba(255, 255, 255, 0.16)" if p.mode == "light" else "rgba(255, 255, 255, 0.40)"
+    btn_top_border = "rgba(255, 255, 255, 0.78)" if p.mode == "light" else "rgba(255, 255, 255, 0.32)"
 
     return f"""
     QWidget {{
@@ -272,6 +252,7 @@ def build_stylesheet(p: GlassPalette) -> str:
         background-color: {p.btn_bg};
         color: {p.ink_primary};
         border: 1px solid {p.btn_border};
+        border-top: 1px solid {btn_top_border};
         border-radius: 6px;
         padding: 5px 11px;
         font-weight: 600;
@@ -295,7 +276,8 @@ def build_stylesheet(p: GlassPalette) -> str:
     QPushButton[variant="primary"] {{
         background-color: {p.primary_bg};
         color: {p.primary_fg};
-        border: 1px solid {primary_border};
+        border: 1px solid {p.primary_border};
+        border-top: 1px solid {btn_top_border};
         border-radius: 6px;
         padding: 6px 14px;
         font-weight: 700;
@@ -312,13 +294,13 @@ def build_stylesheet(p: GlassPalette) -> str:
     }}
 
     QPushButton[variant="danger"] {{
-        background-color: rgba(220, 38, 38, 0.10);
+        background-color: rgba(220, 38, 38, 0.14);
         color: {p.danger_fg};
-        border: 1px solid rgba(220, 38, 38, 0.24);
+        border: 1px solid rgba(220, 38, 38, 0.28);
     }}
 
     QPushButton[variant="danger"]:hover {{
-        background-color: rgba(220, 38, 38, 0.18);
+        background-color: rgba(220, 38, 38, 0.24);
     }}
 
     QPushButton[variant="tab"] {{
@@ -339,6 +321,7 @@ def build_stylesheet(p: GlassPalette) -> str:
     QPushButton[variant="tab"][active="true"] {{
         background-color: {p.btn_active_bg};
         border: 1px solid {p.btn_border};
+        border-top: 1px solid {btn_top_border};
         color: {p.btn_active_fg};
         font-weight: 700;
     }}
@@ -361,7 +344,8 @@ def build_stylesheet(p: GlassPalette) -> str:
     QPushButton[variant="segment"][active="true"] {{
         background-color: {p.primary_bg};
         color: {p.primary_fg};
-        border: 1px solid {primary_border};
+        border: 1px solid {p.primary_border};
+        border-top: 1px solid {btn_top_border};
         font-weight: 700;
     }}
 
@@ -380,7 +364,7 @@ def build_stylesheet(p: GlassPalette) -> str:
     }}
 
     QProgressBar::chunk {{
-        background-color: {p.primary_bg};
+        background-color: {p.track_fill};
         border-radius: 3px;
     }}
 
