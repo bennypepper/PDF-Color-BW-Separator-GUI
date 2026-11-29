@@ -1,104 +1,90 @@
-import pymupdf as fitz
-import numpy as np
-from tqdm import tqdm
-from concurrent.futures import ThreadPoolExecutor, as_completed
-import os
+"""Top-level CLI launcher and backwards-compatible core API shim."""
+
+from __future__ import annotations
+
+import multiprocessing
+import sys
+from pathlib import Path
+
+# Allow running directly via `python main.py` without installing the package first.
+_SRC_DIR = str(Path(__file__).resolve().parent / "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from pdf_separator.cli import main as cli_main  # noqa: E402
+from pdf_separator.engine import (  # noqa: E402
+    analyze_pdf,
+    classify_pages,
+    export_split_pdfs,
+    is_color_image_array,
+)
+from pdf_separator.presets import DetectionSettings  # noqa: E402
 
 
-def is_color_image_array(pixels_uint8, saturation_threshold=0.35, color_fraction_threshold=0.001):
-    """
-    Direct NumPy buffer color analysis without PIL/PNG overhead.
-    """
-    arr = pixels_uint8[:, :, :3].astype(np.float32)
-    max_c = np.max(arr, axis=2)
-    min_c = np.min(arr, axis=2)
-    delta = max_c - min_c
-
-    saturation = delta / (max_c + 1e-5)
-    color_pixels = saturation > saturation_threshold
-    color_fraction = np.mean(color_pixels)
-
-    return color_fraction > color_fraction_threshold
-
-
-def is_color_page(page, saturation_threshold=0.35, color_fraction_threshold=0.001):
-    """
-    Fast color page check using direct pixmap memory buffer.
-    """
-    pix = page.get_pixmap(colorspace=fitz.csRGB)
-    arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape((pix.height, pix.width, 3))
-    return is_color_image_array(arr, saturation_threshold, color_fraction_threshold)
-
-
-def analyze_pdf_color_pages(input_pdf_path, saturation_threshold=0.35, color_fraction_threshold=0.001, max_workers=None):
-    """
-    Parallel multi-core scan of all pages in a PDF file.
-    """
-    doc = fitz.open(input_pdf_path)
-    total_pages = len(doc)
-
-    def process_page(page_num):
-        page = doc.load_page(page_num)
-        is_color = is_color_page(page, saturation_threshold, color_fraction_threshold)
-        return page_num, is_color
-
-    color_pages = []
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        futures = {executor.submit(process_page, p): p for p in range(total_pages)}
-        for future in tqdm(as_completed(futures), total=total_pages, desc="Scanning PDF"):
-            page_num, is_color = future.result()
-            if is_color:
-                color_pages.append(page_num)
-
-    doc.close()
-    return total_pages, sorted(color_pages)
-
-
-def split_pdf(input_pdf_path, output_color_pdf_path, output_bw_pdf_path, is_double_sided_printing=True, saturation_threshold=0.35, color_fraction_threshold=0.001):
-    doc = fitz.open(input_pdf_path)
-    total_pages, color_pages = analyze_pdf_color_pages(
+def analyze_pdf_color_pages(
+    input_pdf_path: str | Path,
+    saturation_threshold: float = 0.24,
+    color_fraction_threshold: float = 0.001,
+    max_workers: int | None = None,
+    min_chroma: int = 20,
+) -> tuple[int, list[int]]:
+    """Backwards-compatible helper returning (total_pages, sorted_0_indexed_color_pages)."""
+    analysis = analyze_pdf(
         input_pdf_path,
+        render_thumbnails=False,
+        max_workers=max_workers,
+    )
+    settings = DetectionSettings(
         saturation_threshold=saturation_threshold,
-        color_fraction_threshold=color_fraction_threshold
+        min_chroma=min_chroma,
+        color_fraction_threshold=color_fraction_threshold,
+    )
+    summary = classify_pages(analysis.pages, settings, is_double_sided=False)
+    return summary.total_pages, summary.color_pages
+
+
+def split_pdf(
+    input_pdf_path: str | Path,
+    output_color_pdf_path: str | Path,
+    output_bw_pdf_path: str | Path,
+    is_double_sided_printing: bool = True,
+    saturation_threshold: float = 0.24,
+    color_fraction_threshold: float = 0.001,
+    min_chroma: int = 20,
+    convert_bw_to_grayscale: bool = False,
+) -> None:
+    """Backwards-compatible helper to scan and split a PDF into color and B&W output files."""
+    analysis = analyze_pdf(input_pdf_path, render_thumbnails=False)
+    settings = DetectionSettings(
+        saturation_threshold=saturation_threshold,
+        min_chroma=min_chroma,
+        color_fraction_threshold=color_fraction_threshold,
+    )
+    summary = classify_pages(
+        analysis.pages,
+        settings,
+        is_double_sided=is_double_sided_printing,
+    )
+    export_split_pdfs(
+        input_pdf_path,
+        summary,
+        color_output_path=output_color_pdf_path,
+        bw_output_path=output_bw_pdf_path,
+        convert_bw_to_grayscale=convert_bw_to_grayscale,
+        page_telemetries=analysis.pages,
     )
 
-    color_set = set(color_pages)
 
-    # Handle double-sided printing paired pages
-    if is_double_sided_printing:
-        for page_num in list(color_pages):
-            if page_num % 2 == 0 and page_num + 1 not in color_set and page_num + 1 < total_pages:
-                color_set.add(page_num + 1)
-            if page_num % 2 == 1 and page_num - 1 not in color_set and page_num - 1 >= 0:
-                color_set.add(page_num - 1)
-
-    final_color_pages = sorted(list(color_set))
-    final_bw_pages = [p for p in range(total_pages) if p not in color_set]
-
-    # Export Color PDF
-    if final_color_pages:
-        color_doc = fitz.open()
-        for p in final_color_pages:
-            color_doc.insert_pdf(doc, from_page=p, to_page=p)
-        color_doc.save(output_color_pdf_path)
-        color_doc.close()
-
-    # Export BW PDF
-    if final_bw_pages:
-        bw_doc = fitz.open()
-        for p in final_bw_pages:
-            bw_doc.insert_pdf(doc, from_page=p, to_page=p)
-        bw_doc.save(output_bw_pdf_path)
-        bw_doc.close()
-
-    doc.close()
+__all__ = [
+    "analyze_pdf",
+    "analyze_pdf_color_pages",
+    "classify_pages",
+    "export_split_pdfs",
+    "is_color_image_array",
+    "split_pdf",
+]
 
 
-if __name__ == '__main__':
-    INPUT_PDF_PATH = 'example.pdf'
-    OUTPUT_COLOR_PDF_PATH = 'color_pages.pdf'
-    OUTPUT_BW_PDF_PATH = 'bw_pages.pdf'
-    IS_DOUBLE_SIDED_PRINTING = True
-
-    if os.path.exists(INPUT_PDF_PATH):
-        split_pdf(INPUT_PDF_PATH, OUTPUT_COLOR_PDF_PATH, OUTPUT_BW_PDF_PATH, IS_DOUBLE_SIDED_PRINTING)
+if __name__ == "__main__":
+    multiprocessing.freeze_support()
+    raise SystemExit(cli_main())
