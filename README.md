@@ -8,7 +8,7 @@ Developed by **Benny Pepper** with a desktop Liquid Glass interface (Light & Dar
 
 ## Highlights (v3.0)
 
-- **Floating Liquid Glass Controls (Light, Dark & System Auto)**: Floating capsule toolbar, floating bottom summary & zoom capsules, and resizable floating 2-tab Inspector (`Page` / `Document`) live-blur and refract scrolling PDF pages passing underneath, with an in-app **Glass appearance** (`Clear` to `Tinted`) slider and **Reduce transparency** toggle in `Settings`.
+- **Floating Liquid Glass Controls & Windows 11 Acrylic Backdrop (Light, Dark & System Auto)**: Native Windows 11 DWM Acrylic see-through window canvas with floating capsule toolbar, bottom summary & zoom capsules, refractive Liquid Glass sliders, and a resizable 2-tab Inspector (`Page` / `Document`) that live-blur scrolling PDF pages underneath, plus a **Glass appearance** (`Clear` to `Tinted`) slider and **Reduce transparency** toggle in `Settings`.
 - **Clean Non-Glass Page Grid**: Full-width responsive even-column thumbnail grid with dashed duplex sheet connectors, unmarked quiet B&W pages, spectrum-dot Color badges, link badges for two-sided pairs, and a live thumbnail-size slider.
 - **Near-Threshold Review Detection**: Automatically flags B&W pages containing faint or borderline color (`50%` to `100%` of your color area limit) with an amber **Review** pill so you never miss a subtle diagram before printing.
 - **Large Page Inspector & Color Pixel Highlight**: Click any page for a full-width preview (double-click or press `Space` for a full-height lightbox), toggle **Highlight color** to inspect exact triggering pixels, and override any page with `Auto` / `Color` / `B&W`.
@@ -109,7 +109,7 @@ pyinstaller --noconfirm --clean --windowed --onefile \
 - `src/pdf_separator/engine.py` - Multi-core PyMuPDF analyzer, 2D chroma/saturation histogram engine, duplex pairing, preview heatmap renderer, and PDF exporter
 - `src/pdf_separator/presets.py` - Calibrated `High` / `Balanced` / `Strict` presets and discrete slider step ladders
 - `src/pdf_separator/cli.py` - Full `argparse` CLI with JSON and range-only modes
-- `src/pdf_separator/gui/` - PySide6 Desktop Liquid Glass UI (`main_window.py`, `glass.py`, `theme.py`, `controls.py`, `page_grid.py`, `inspector.py`, `workers.py`, `icons.py`)
+- `src/pdf_separator/gui/` - PySide6 Desktop Liquid Glass UI (`main_window.py`, `glass.py`, `win_backdrop.py`, `theme.py`, `controls.py`, `page_grid.py`, `inspector.py`, `dialogs.py`, `workers.py`, `icons.py`)
 - `assets/` - Custom multi-resolution application icon (`app_icon.ico`, `app_icon.png`)
 - `gui.py` & `main.py` - Top-level GUI and CLI entrypoints (plus backwards-compatible API shims)
 - `tests/` - Unit, CLI, and headless Qt GUI integration tests
