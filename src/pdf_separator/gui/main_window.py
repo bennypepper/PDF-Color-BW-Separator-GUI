@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDropEvent,
     QFontMetrics,
+    QGuiApplication,
     QKeySequence,
     QPainter,
     QShortcut,
@@ -31,7 +32,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QSlider,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -45,7 +46,7 @@ from pdf_separator.engine import (
     classify_pages,
     render_page_preview,
 )
-from pdf_separator.gui.controls import SegmentedControl
+from pdf_separator.gui.controls import LiquidGlassSlider, SegmentedControl
 from pdf_separator.gui.dialogs import (
     AboutDialog,
     ExportDialog,
@@ -235,26 +236,30 @@ class PDFSeparatorWindow(QMainWindow):
         h_root.addStretch(1)
 
         center_box = QWidget()
-        center_box.setMaximumWidth(500)
+        center_box.setMinimumWidth(420)
+        center_box.setMaximumWidth(560)
+        center_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         c_lay = QVBoxLayout(center_box)
-        c_lay.setContentsMargins(0, 0, 0, 0)
-        c_lay.setSpacing(12)
-        c_lay.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        c_lay.setContentsMargins(12, 8, 12, 8)
+        c_lay.setSpacing(14)
 
         icon_lbl = QLabel()
         icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon_lbl.setPixmap(create_app_icon_pixmap(74))
         c_lay.addWidget(icon_lbl)
 
-        h1 = QLabel("Separate color and B&W pages for printing")
+        h1 = QLabel("Separate color and B&W\npages for printing")
         h1.setProperty("role", "h1")
         h1.setAlignment(Qt.AlignmentFlag.AlignCenter)
         h1.setWordWrap(True)
+        h1.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        h1.setMinimumHeight(76)
         c_lay.addWidget(h1)
 
         sub = QLabel("Drop a PDF anywhere in this window.")
         sub.setProperty("role", "note")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         c_lay.addWidget(sub)
 
         c_lay.addSpacing(4)
@@ -426,11 +431,14 @@ class PDFSeparatorWindow(QMainWindow):
         zc_lay.setContentsMargins(12, 4, 14, 4)
         zc_lay.setSpacing(8)
         self._lbl_zoom_ico = QLabel()
-        self._sl_zoom = QSlider(Qt.Orientation.Horizontal)
-        self._sl_zoom.setRange(110, 260)
-        self._sl_zoom.setValue(160)
-        self._sl_zoom.setFixedWidth(92)
-        self._sl_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sl_zoom = LiquidGlassSlider(
+            self._tokens,
+            minimum=110,
+            maximum=260,
+            value=160,
+            compact=True,
+        )
+        self._sl_zoom.setFixedWidth(104)
         self._sl_zoom.setToolTip("Thumbnail size")
         self._sl_zoom.valueChanged.connect(self._on_zoom_changed)
         zc_lay.addWidget(self._lbl_zoom_ico)
@@ -584,6 +592,7 @@ class PDFSeparatorWindow(QMainWindow):
         self._prog_capsule.set_tokens(t)
         self._inspector.set_tokens(t)
         self._seg_filters.set_tokens(t)
+        self._sl_zoom.set_tokens(t)
 
         # Icons
         self._btn_home.setIcon(make_glyph_icon("home", t.text, 17))
@@ -1243,6 +1252,9 @@ class PDFSeparatorWindow(QMainWindow):
 def run_app(argv: list[str] | None = None) -> int:
     """Launch the redesigned PySide6 Desktop Liquid Glass application."""
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
     app.setApplicationVersion(__version__)

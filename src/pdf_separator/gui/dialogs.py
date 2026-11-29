@@ -14,14 +14,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QRadioButton,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
 from pdf_separator import __app_name__, __version__
 from pdf_separator.engine import ClassificationSummary
-from pdf_separator.gui.controls import SegmentedControl, ToggleSwitch
+from pdf_separator.gui.controls import LiquidGlassSlider, SegmentedControl, ToggleSwitch
 from pdf_separator.gui.glass import FloatingGlass
 from pdf_separator.gui.icons import create_app_icon_pixmap
 from pdf_separator.gui.theme import ThemeTokens
@@ -300,10 +299,12 @@ class SettingsDialog(QDialog):
         lbl_g.setProperty("role", "h3")
         lay.addWidget(lbl_g)
 
-        self._sl_tint = QSlider(Qt.Orientation.Horizontal)
-        self._sl_tint.setRange(20, 92)
-        self._sl_tint.setValue(int(round(tint * 100)))
-        self._sl_tint.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sl_tint = LiquidGlassSlider(
+            tokens,
+            minimum=20,
+            maximum=92,
+            value=int(round(tint * 100)),
+        )
         self._sl_tint.valueChanged.connect(lambda v: self.glassTintChanged.emit(v / 100.0))
         lay.addWidget(self._sl_tint)
 
@@ -340,6 +341,7 @@ class SettingsDialog(QDialog):
         self._tokens = tokens
         self.setStyleSheet(f"QDialog {{ background-color: {tokens.solid_surface}; }}")
         self._seg_theme.set_tokens(tokens)
+        self._sl_tint.set_tokens(tokens)
         self._sw_solid.set_tokens(tokens)
 
 

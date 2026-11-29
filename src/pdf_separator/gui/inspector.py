@@ -350,6 +350,7 @@ class InspectorPanel(FloatingGlass):
 
         defaults = PRESET_BY_KEY["balanced"].settings
         self._sl_area = CleanSliderRow(
+            self._tokens,
             title="Minimum color area",
             note="Higher ignores small color details.",
             minimum=1,
@@ -361,6 +362,7 @@ class InspectorPanel(FloatingGlass):
         adv_lay.addWidget(self._sl_area)
 
         self._sl_sat = CleanSliderRow(
+            self._tokens,
             title="Minimum saturation",
             note="Higher ignores pale colors.",
             minimum=6,
@@ -372,6 +374,7 @@ class InspectorPanel(FloatingGlass):
         adv_lay.addWidget(self._sl_sat)
 
         self._sl_faint = CleanSliderRow(
+            self._tokens,
             title="Ignore faint color",
             note="Higher ignores scan noise and text fringes.",
             minimum=8,
@@ -416,6 +419,9 @@ class InspectorPanel(FloatingGlass):
         self._seg_presets.set_tokens(tokens)
         self._sw_highlight.set_tokens(tokens)
         self._sw_duplex.set_tokens(tokens)
+        self._sl_area.set_tokens(tokens)
+        self._sl_sat.set_tokens(tokens)
+        self._sl_faint.set_tokens(tokens)
         self._apply_local_styles()
 
     def show_tab(self, tab_key: str) -> None:
