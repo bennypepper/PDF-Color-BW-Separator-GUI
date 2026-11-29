@@ -207,11 +207,38 @@ class PDFSeparatorWindow(QMainWindow):
         )
         self._toast_box.setVisible(False)
 
-        # Drag-and-Drop Overlay
-        self._drop_overlay = QLabel("Drop to open PDF", self._stage)
-        self._drop_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._drop_overlay.setVisible(False)
+        # Drag-and-Drop Overlay (perimeter frame + centered frosted card, zero text clash!)
+        self._drop_overlay = QFrame(self._stage)
+        self._drop_overlay.setObjectName("dropOverlay")
         self._drop_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        do_lay = QVBoxLayout(self._drop_overlay)
+        do_lay.setContentsMargins(24, 24, 24, 24)
+        do_lay.addStretch(1)
+
+        self._drop_card = QFrame(self._drop_overlay)
+        self._drop_card.setObjectName("dropCard")
+        self._drop_card.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        dc_lay = QVBoxLayout(self._drop_card)
+        dc_lay.setContentsMargins(32, 24, 32, 24)
+        dc_lay.setSpacing(10)
+
+        self._drop_icon = QLabel()
+        self._drop_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._drop_icon.setPixmap(create_app_icon_pixmap(54))
+        self._drop_icon.setStyleSheet("background: transparent;")
+        dc_lay.addWidget(self._drop_icon)
+
+        self._drop_title = QLabel("Drop to open PDF")
+        self._drop_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        dc_lay.addWidget(self._drop_title)
+
+        self._drop_sub = QLabel("Release to analyze color and B&W pages")
+        self._drop_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        dc_lay.addWidget(self._drop_sub)
+
+        do_lay.addWidget(self._drop_card, 0, Qt.AlignmentFlag.AlignCenter)
+        do_lay.addStretch(1)
+        self._drop_overlay.setVisible(False)
 
         self._stage.installEventFilter(self)
 
@@ -236,6 +263,7 @@ class PDFSeparatorWindow(QMainWindow):
         h_root.addStretch(1)
 
         center_box = QWidget()
+        self._home_center = center_box
         center_box.setMinimumWidth(420)
         center_box.setMaximumWidth(560)
         center_box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
@@ -605,9 +633,22 @@ class PDFSeparatorWindow(QMainWindow):
         self._lbl_recent_ico.setPixmap(make_glyph_icon("doc", t.text2, 18).pixmap(18, 18))
         self._lbl_recent_resume.setStyleSheet(f"color: {t.accent}; font-weight: 600; background: transparent;")
 
+        veil_bg = "rgba(18, 21, 26, 0.42)" if t.mode == "dark" else "rgba(240, 244, 249, 0.56)"
+        card_bg = "rgba(28, 31, 37, 0.90)" if t.mode == "dark" else "rgba(255, 255, 255, 0.92)"
+        card_rim = "rgba(255, 255, 255, 0.22)" if t.mode == "dark" else "rgba(255, 255, 255, 0.95)"
         self._drop_overlay.setStyleSheet(
-            f"background-color: {t.accent_soft}; border: 2px dashed {t.accent};"
-            f"border-radius: 18px; color: {t.text}; font-size: 20px; font-weight: 600;"
+            f"QFrame#dropOverlay {{ background-color: {veil_bg}; border: 2px dashed {t.accent};"
+            f" border-radius: 18px; }}"
+        )
+        self._drop_card.setStyleSheet(
+            f"QFrame#dropCard {{ background-color: {card_bg}; border: 1px solid {card_rim};"
+            f" border-radius: 22px; }}"
+        )
+        self._drop_title.setStyleSheet(
+            f"color: {t.text}; font-size: 19px; font-weight: 600; background: transparent;"
+        )
+        self._drop_sub.setStyleSheet(
+            f"color: {t.text2}; font-size: 13px; background: transparent;"
         )
 
         self._sync_inspector_toggle_btn()
@@ -680,22 +721,28 @@ class PDFSeparatorWindow(QMainWindow):
         self._btn_recent.setToolTip(f"Resume {full}")
 
     # ── Native Drag & Drop ──────────────────────────────────────────────────
+    def _set_drop_active(self, active: bool) -> None:
+        self._drop_overlay.setVisible(active)
+        if active:
+            self._drop_overlay.raise_()
+        # Hide Home hero while dragging so centered drop card never collides with Home heading
+        self._home_center.setVisible(not active)
+
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
         if event.mimeData().hasUrls():
             for url in event.mimeData().urls():
                 if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf"):
-                    self._drop_overlay.setVisible(True)
-                    self._drop_overlay.raise_()
+                    self._set_drop_active(True)
                     event.acceptProposedAction()
                     return
         event.ignore()
 
     def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:  # noqa: N802
-        self._drop_overlay.setVisible(False)
+        self._set_drop_active(False)
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
-        self._drop_overlay.setVisible(False)
+        self._set_drop_active(False)
         for url in event.mimeData().urls():
             if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf"):
                 self.open_pdf(Path(url.toLocalFile()))
