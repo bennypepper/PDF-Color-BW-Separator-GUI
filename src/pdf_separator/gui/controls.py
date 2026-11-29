@@ -1,4 +1,4 @@
-"""Tactile Stepped Parameter Slider with clear tick marks, step labels, and plain-English readouts."""
+"""Pure monochrome tactile controls: GlassCheckBox, SteppedParameterSlider, and SegmentedPresetBar."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from pdf_separator.gui.theme import GlassPalette
+from pdf_separator.gui.theme import GlassPalette, parse_qcolor
 
 
 class GlassCheckBox(QCheckBox):
-    """Crisp desktop squarish checkbox with custom-painted vector checkmark."""
+    """Crisp monochrome squarish checkbox (Obsidian on Light, Pure Alabaster on Dark)."""
 
     def __init__(self, text: str, palette: GlassPalette, parent: QWidget | None = None) -> None:
         super().__init__(text, parent)
@@ -25,36 +25,35 @@ class GlassCheckBox(QCheckBox):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetrics(self.font())
-        return QSize(26 + fm.horizontalAdvance(self.text()) + 6, max(22, fm.height() + 4))
+        return QSize(26 + fm.horizontalAdvance(self.text()) + 6, max(20, fm.height() + 4))
 
     def paintEvent(self, event) -> None:  # noqa: N802
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         pal = self._palette
 
-        box_size = 16.0
+        box_size = 15.0
         by = (self.height() - box_size) / 2.0
         box = QRectF(1.0, by, box_size, box_size)
 
         if self.isChecked():
-            p.setPen(QPen(QColor(pal.accent), 1.4))
-            p.setBrush(QColor(pal.accent))
+            p.setPen(QPen(QColor(pal.primary_bg), 1.3))
+            p.setBrush(QColor(pal.primary_bg))
             p.drawRoundedRect(box, 4.0, 4.0)
-            # Crisp white vector checkmark
             check_pen = QPen(
-                QColor("#FFFFFF"),
-                2.0,
+                QColor(pal.primary_fg),
+                1.9,
                 Qt.PenStyle.SolidLine,
                 Qt.PenCapStyle.RoundCap,
                 Qt.PenJoinStyle.RoundJoin,
             )
             p.setPen(check_pen)
-            p.drawLine(QPointF(box.left() + 3.6, box.top() + 8.3), QPointF(box.left() + 6.7, box.top() + 11.4))
-            p.drawLine(QPointF(box.left() + 6.7, box.top() + 11.4), QPointF(box.left() + 12.6, box.top() + 4.8))
+            p.drawLine(QPointF(box.left() + 3.4, box.top() + 7.8), QPointF(box.left() + 6.3, box.top() + 10.8))
+            p.drawLine(QPointF(box.left() + 6.3, box.top() + 10.8), QPointF(box.left() + 11.8, box.top() + 4.4))
         else:
-            bg = QColor(255, 255, 255, 190) if pal.mode == "light" else QColor(255, 255, 255, 28)
-            border = QColor(15, 23, 42, 85) if pal.mode == "light" else QColor(248, 250, 252, 95)
-            p.setPen(QPen(border, 1.4))
+            bg = QColor(255, 255, 255, 165) if pal.mode == "light" else QColor(255, 255, 255, 20)
+            border = QColor(0, 0, 0, 72) if pal.mode == "light" else QColor(255, 255, 255, 76)
+            p.setPen(QPen(border, 1.3))
             p.setBrush(bg)
             p.drawRoundedRect(box, 4.0, 4.0)
 
@@ -65,7 +64,7 @@ class GlassCheckBox(QCheckBox):
 
 
 class _SteppedTrack(QWidget):
-    """Custom-painted squarish stepped slider rail with crisp tick lines & step labels."""
+    """Custom-painted monochrome squarish stepped slider rail with crisp vertical tick lines."""
 
     stepChanged = Signal(int)
 
@@ -86,8 +85,8 @@ class _SteppedTrack(QWidget):
         self._hovered = False
         self._dragging = False
 
-        self.setMinimumHeight(40)
-        self.setMaximumHeight(42)
+        self.setMinimumHeight(34)
+        self.setMaximumHeight(36)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -108,7 +107,7 @@ class _SteppedTrack(QWidget):
         self.update()
 
     def _x_bounds(self) -> tuple[float, float]:
-        pad = 10.0
+        pad = 9.0
         return pad, max(pad + 1.0, float(self.width()) - pad)
 
     def _index_to_x(self, idx: int) -> float:
@@ -174,20 +173,19 @@ class _SteppedTrack(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         x0, x1 = self._x_bounds()
-        rail_y = 12.0
-        rail_h = 4.0
+        rail_y = 10.0
+        rail_h = 3.5
         cur_x = self._index_to_x(self._index)
 
         # 1. Background rail
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(self._palette.track_bg))
-        p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, x1 - x0, rail_h), 2.0, 2.0)
+        p.setBrush(parse_qcolor(self._palette.track_bg))
+        p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, x1 - x0, rail_h), 1.8, 1.8)
 
-        # 2. Active filled segment
-        accent = QColor(self._palette.accent)
-        p.setBrush(accent)
+        # 2. Monochrome active filled segment
+        p.setBrush(parse_qcolor(self._palette.primary_bg))
         if cur_x > x0:
-            p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, cur_x - x0, rail_h), 2.0, 2.0)
+            p.drawRoundedRect(QRectF(x0, rail_y - rail_h / 2, cur_x - x0, rail_h), 1.8, 1.8)
 
         # 3. Crisp vertical tick marks for EVERY discrete step
         for i in range(self._step_count):
@@ -195,20 +193,20 @@ class _SteppedTrack(QWidget):
             is_default = i == self._default_index
             is_anchor = i in self._anchor_labels
             if is_default:
-                tick_col = QColor(self._palette.tick_default_color)
-                tick_h = 8.0
-                pen_w = 1.8
+                tick_col = parse_qcolor(self._palette.tick_default_color)
+                tick_h = 7.0
+                pen_w = 1.6
             elif is_anchor:
-                tick_col = QColor(self._palette.tick_color)
-                tick_h = 6.5
-                pen_w = 1.4
+                tick_col = parse_qcolor(self._palette.tick_color)
+                tick_h = 5.5
+                pen_w = 1.25
             else:
-                tick_col = QColor(self._palette.tick_color)
-                tick_col.setAlpha(int(tick_col.alpha() * 0.72))
-                tick_h = 4.5
+                tick_col = parse_qcolor(self._palette.tick_color)
+                tick_col.setAlpha(int(tick_col.alpha() * 0.65))
+                tick_h = 4.0
                 pen_w = 1.0
             p.setPen(QPen(tick_col, pen_w, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            p.drawLine(QPointF(tx, rail_y + 4.0), QPointF(tx, rail_y + 4.0 + tick_h))
+            p.drawLine(QPointF(tx, rail_y + 3.5), QPointF(tx, rail_y + 3.5 + tick_h))
 
         # 4. Anchor step text labels underneath ticks
         label_font = QFont(self.font())
@@ -216,7 +214,7 @@ class _SteppedTrack(QWidget):
         label_font.setWeight(QFont.Weight.DemiBold)
         p.setFont(label_font)
         fm = QFontMetrics(label_font)
-        label_y = int(rail_y + 23)
+        label_y = int(rail_y + 21)
 
         for idx, text in self._anchor_labels.items():
             tx = self._index_to_x(idx)
@@ -227,33 +225,32 @@ class _SteppedTrack(QWidget):
                 lx = int(x1 - tw)
             else:
                 lx = int(max(x0, min(x1 - tw, tx - tw / 2)))
-            col = QColor(self._palette.accent if idx == self._index else self._palette.ink_subtle)
+            col = QColor(self._palette.ink_primary if idx == self._index else self._palette.ink_subtle)
             p.setPen(col)
             p.drawText(lx, label_y, text)
 
-        # 5. Squarish tactile glass handle (12x16px, 4px radius)
-        hw, hh = (13.0, 17.0) if (self._hovered or self._dragging or self.hasFocus()) else (12.0, 16.0)
+        # 5. Squarish tactile glass handle (monochrome, crisp grip line)
+        hw, hh = (12.0, 16.0) if (self._hovered or self._dragging or self.hasFocus()) else (11.0, 15.0)
         handle_rect = QRectF(cur_x - hw / 2, rail_y - hh / 2, hw, hh)
         if self.hasFocus() or self._dragging:
-            halo = QColor(self._palette.accent)
-            halo.setAlpha(68)
+            halo = QColor(self._palette.primary_bg)
+            halo.setAlpha(42)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(halo)
-            p.drawRoundedRect(handle_rect.adjusted(-2.5, -2.5, 2.5, 2.5), 5.5, 5.5)
+            p.drawRoundedRect(handle_rect.adjusted(-2.5, -2.5, 2.5, 2.5), 5.0, 5.0)
 
         p.setBrush(QColor(self._palette.handle_bg))
-        p.setPen(QPen(QColor(self._palette.handle_border), 1.8))
-        p.drawRoundedRect(handle_rect, 4.0, 4.0)
+        p.setPen(QPen(QColor(self._palette.handle_border), 1.5))
+        p.drawRoundedRect(handle_rect, 3.5, 3.5)
 
-        # Crisp center grip groove line on the handle
-        p.setPen(QPen(QColor(self._palette.handle_border), 1.1))
-        p.drawLine(QPointF(cur_x, rail_y - 3.2), QPointF(cur_x, rail_y + 3.2))
+        p.setPen(QPen(QColor(self._palette.handle_grip), 1.1))
+        p.drawLine(QPointF(cur_x, rail_y - 3.0), QPointF(cur_x, rail_y + 3.0))
 
         p.end()
 
 
 class SteppedParameterSlider(QWidget):
-    """Self-documenting stepped parameter control with value pill, level tag, ticks & helper copy."""
+    """Self-documenting monochrome stepped slider with value badge, level tag, ticks & helper copy."""
 
     valueChanged = Signal(object)
 
@@ -284,10 +281,9 @@ class SteppedParameterSlider(QWidget):
         }
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 2, 0, 4)
-        layout.setSpacing(3)
+        layout.setContentsMargins(0, 1, 0, 2)
+        layout.setSpacing(2)
 
-        # Header row: Title + Step Level Tag + Exact Value Pill
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(6)
@@ -304,12 +300,11 @@ class SteppedParameterSlider(QWidget):
 
         self._lbl_value = QLabel("")
         self._lbl_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._lbl_value.setMinimumWidth(52)
+        self._lbl_value.setMinimumWidth(48)
         top.addWidget(self._lbl_value)
 
         layout.addLayout(top)
 
-        # Stepped visual track with tick lines + step labels
         self._track = _SteppedTrack(
             palette,
             step_count=len(self._steps),
@@ -319,7 +314,6 @@ class SteppedParameterSlider(QWidget):
         self._track.stepChanged.connect(self._on_step_changed)
         layout.addWidget(self._track)
 
-        # Plain-English guidance line
         self._lbl_helper = QLabel(helper_text)
         self._lbl_helper.setProperty("role", "subtle")
         self._lbl_helper.setWordWrap(True)
@@ -352,10 +346,11 @@ class SteppedParameterSlider(QWidget):
 
     def _apply_pill_style(self) -> None:
         self._lbl_value.setStyleSheet(
-            f"background-color: {self._palette.accent_soft_bg};"
-            f"color: {self._palette.accent};"
+            f"background-color: {self._palette.primary_soft_bg};"
+            f"color: {self._palette.ink_primary};"
+            f"border: 1px solid {self._palette.divider};"
             "border-radius: 4px;"
-            "padding: 2px 7px;"
+            "padding: 1px 6px;"
             "font-size: 11px;"
             "font-weight: 700;"
             "font-family: 'Cascadia Mono', 'Consolas', monospace;"
@@ -372,14 +367,14 @@ class SteppedParameterSlider(QWidget):
 
 
 class SegmentedPresetBar(QWidget):
-    """Squarish segmented preset selector (High | Balanced | Strict | Custom)."""
+    """Monochrome squarish segmented preset selector (High | Balanced | Strict | Custom)."""
 
     presetSelected = Signal(str)
 
     def __init__(
         self,
         palette: GlassPalette,
-        items: Sequence[tuple[str, str, str]],  # (key, label, tooltip)
+        items: Sequence[tuple[str, str, str]],
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)

@@ -14,7 +14,6 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QFont,
-    QFontMetrics,
     QKeyEvent,
     QLinearGradient,
     QMouseEvent,
@@ -33,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from pdf_separator.engine import ClassificationSummary, PageClassification, PageTelemetry
-from pdf_separator.gui.theme import GlassPalette
+from pdf_separator.gui.theme import GlassPalette, parse_qcolor
 
 ROLE_PAGE_INDEX = Qt.ItemDataRole.UserRole + 1
 ROLE_CLASSIFICATION = Qt.ItemDataRole.UserRole + 2
@@ -225,14 +224,14 @@ class PageCardDelegate(QStyledItemDelegate):
         painter.drawPath(path)
 
         if is_selected:
-            sel_pen = QPen(QColor(p.accent), 2.0)
+            sel_pen = QPen(QColor(p.primary_bg), 1.8)
             painter.setPen(sel_pen)
             painter.drawRoundedRect(card.adjusted(1.0, 1.0, -1.0, -1.0), 6.0, 6.0)
 
         # 3. Thumbnail frame (squarish 4px corners, clean paper sheet presentation)
         thumb_box = QRectF(card.left() + 8, card.top() + 8, card.width() - 16, card.height() - 50)
-        sheet_bg = QColor("#E2E8F0" if p.mode == "light" else "#0F172A")
-        sheet_bg.setAlpha(155)
+        sheet_bg = QColor("#D8D9DE" if p.mode == "light" else "#121215")
+        sheet_bg.setAlpha(150)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(sheet_bg)
         painter.drawRoundedRect(thumb_box, 4.0, 4.0)
@@ -252,17 +251,17 @@ class PageCardDelegate(QStyledItemDelegate):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(paper_rect)
 
-        # Subtle top-left manual / paired indicator dot if applicable
+        # Subtle top-left manual tag if overridden
         if cls.override is not None:
             tag_rect = QRectF(thumb_box.left() + 5, thumb_box.top() + 5, 52, 16)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(p.badge_manual_bg))
+            painter.setBrush(parse_qcolor(p.badge_manual_bg))
             painter.drawRoundedRect(tag_rect, 3.0, 3.0)
             tag_font = QFont(option.font)
             tag_font.setPointSize(7)
             tag_font.setWeight(QFont.Weight.Bold)
             painter.setFont(tag_font)
-            painter.setPen(QColor(p.badge_manual_fg))
+            painter.setPen(parse_qcolor(p.badge_manual_fg))
             painter.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, "MANUAL")
 
         # 4. Footer: Page number + Color Area % on left, crisp status badge on right
@@ -292,30 +291,34 @@ class PageCardDelegate(QStyledItemDelegate):
             sub_text,
         )
 
-        # Status badge (clickable pill-free squarish 4px chip)
+        # Quiet frosted semantic micro-badge (dot + crisp text, zero screaming neon blocks)
         badge_rect = self.badge_rect_for_card(card)
         kind = cls.badge_kind
         if kind in ("color", "manual_color"):
-            bg, fg, label = p.badge_color_bg, p.badge_color_fg, "COLOR"
+            bg, fg, dot, label = p.badge_color_bg, p.badge_color_fg, p.badge_color_dot, "COLOR"
         elif kind == "paired":
-            bg, fg, label = p.badge_paired_bg, p.badge_paired_fg, "PAIRED"
+            bg, fg, dot, label = p.badge_paired_bg, p.badge_paired_fg, p.badge_paired_dot, "PAIRED"
         else:
-            bg, fg, label = p.badge_bw_bg, p.badge_bw_fg, "B&W"
+            bg, fg, dot, label = p.badge_bw_bg, p.badge_bw_fg, p.badge_bw_dot, "B&W"
 
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(bg))
+        painter.setPen(QPen(parse_qcolor(p.divider), 0.9))
+        painter.setBrush(parse_qcolor(bg))
         painter.drawRoundedRect(badge_rect, 4.0, 4.0)
 
+        # Subtle 5px status dot on left of badge
+        dot_x = badge_rect.left() + 7.5
+        dot_y = badge_rect.center().y()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(parse_qcolor(dot))
+        painter.drawEllipse(QRectF(dot_x - 2.6, dot_y - 2.6, 5.2, 5.2))
+
         b_font = QFont(option.font)
-        b_font.setPointSize(8)
+        b_font.setPointSize(7)
         b_font.setWeight(QFont.Weight.Bold)
         painter.setFont(b_font)
-        fm = QFontMetrics(b_font)
-        if fm.horizontalAdvance(label) > badge_rect.width() - 6:
-            b_font.setPointSize(7)
-            painter.setFont(b_font)
-        painter.setPen(QColor(fg))
-        painter.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, label)
+        painter.setPen(parse_qcolor(fg))
+        text_rect = QRectF(badge_rect.left() + 14, badge_rect.top(), badge_rect.width() - 16, badge_rect.height())
+        painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, label)
 
         painter.restore()
 
@@ -330,6 +333,7 @@ class PageGridView(QListView):
 
     def __init__(self, palette: GlassPalette, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._palette = palette
         self._delegate = PageCardDelegate(palette, self)
         self.setItemDelegate(self._delegate)
         self.setViewMode(QListView.ViewMode.IconMode)
@@ -346,8 +350,46 @@ class PageGridView(QListView):
         self.doubleClicked.connect(self._on_double_click)
 
     def set_palette_tokens(self, palette: GlassPalette) -> None:
+        self._palette = palette
         self._delegate.set_palette_tokens(palette)
         self.viewport().update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        model = self.model()
+        if isinstance(model, PageGridModel) and model.rowCount() == 0:
+            messages = {
+                "manual": ("No manual overrides yet", "Double-click any page thumbnail, click its badge, or press Space to override."),
+                "paired": ("No duplex-paired pages", "Enable 2-Sided Printing Mode to pair B&W back pages with Color fronts."),
+                "color": ("No color pages detected", "Try switching sensitivity to High or lowering the thresholds on the right."),
+                "bw": ("No B&W pages detected", "Try switching sensitivity to Strict or raising the thresholds on the right."),
+            }
+            title, subtitle = messages.get(
+                model.filter_mode,
+                ("No pages to display", "Open or drop a PDF document to inspect pages."),
+            )
+            p = QPainter(self.viewport())
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            rect = QRectF(self.viewport().rect())
+            cy = rect.center().y() - 18
+
+            t_font = QFont(self.font())
+            t_font.setPointSize(12)
+            t_font.setWeight(QFont.Weight.DemiBold)
+            p.setFont(t_font)
+            p.setPen(QColor(self._palette.ink_primary))
+            p.drawText(QRectF(24, cy, rect.width() - 48, 24), Qt.AlignmentFlag.AlignCenter, title)
+
+            s_font = QFont(self.font())
+            s_font.setPointSize(9)
+            p.setFont(s_font)
+            p.setPen(QColor(self._palette.ink_subtle))
+            p.drawText(
+                QRectF(40, cy + 26, rect.width() - 80, 40),
+                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+                subtitle,
+            )
+            p.end()
 
     def selectionChanged(self, selected, deselected) -> None:  # noqa: N802
         super().selectionChanged(selected, deselected)

@@ -106,8 +106,8 @@ class InspectorPanel(GlassPanel):
         body = QWidget()
         body.setMinimumWidth(0)
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(14, 12, 16, 14)
-        layout.setSpacing(9)
+        layout.setContentsMargins(13, 10, 15, 12)
+        layout.setSpacing(7)
         scroll.setWidget(body)
 
         # ── 1. LIVE PAGE INSPECTOR ──────────────────────────────────────────
@@ -123,10 +123,10 @@ class InspectorPanel(GlassPanel):
         layout.addLayout(insp_hdr)
 
         self._preview_frame = QFrame()
-        self._preview_frame.setMinimumHeight(210)
-        self._preview_frame.setMaximumHeight(248)
+        self._preview_frame.setMinimumHeight(154)
+        self._preview_frame.setMaximumHeight(178)
         pf_lay = QVBoxLayout(self._preview_frame)
-        pf_lay.setContentsMargins(8, 8, 8, 8)
+        pf_lay.setContentsMargins(6, 6, 6, 6)
         self._lbl_preview = QLabel("Click any page thumbnail\nto inspect detected color pixels")
         self._lbl_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._lbl_preview.setProperty("role", "secondary")
@@ -215,8 +215,8 @@ class InspectorPanel(GlassPanel):
 
         self._tune_container = QWidget()
         tune_lay = QVBoxLayout(self._tune_container)
-        tune_lay.setContentsMargins(2, 4, 2, 2)
-        tune_lay.setSpacing(10)
+        tune_lay.setContentsMargins(2, 2, 2, 2)
+        tune_lay.setSpacing(6)
 
         defaults = PRESET_BY_KEY["balanced"].settings
 
@@ -273,7 +273,7 @@ class InspectorPanel(GlassPanel):
 
     def _apply_local_styles(self) -> None:
         p = self._palette
-        frame_bg = "rgba(15, 23, 42, 0.06)" if p.mode == "light" else "rgba(2, 6, 23, 0.44)"
+        frame_bg = "rgba(0, 0, 0, 0.05)" if p.mode == "light" else "rgba(0, 0, 0, 0.36)"
         self._preview_frame.setStyleSheet(
             f"QFrame {{ background-color: {frame_bg};"
             f"border: 1px solid {p.divider}; border-radius: 6px; }}"
@@ -290,6 +290,7 @@ class InspectorPanel(GlassPanel):
             self._lbl_page_badge.setText("No page")
             self._lbl_page_badge.setStyleSheet(
                 f"background-color: {p.track_bg}; color: {p.ink_subtle};"
+                f"border: 1px solid {p.divider};"
                 "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700;"
             )
             return
@@ -308,6 +309,7 @@ class InspectorPanel(GlassPanel):
         self._lbl_page_badge.setText(label)
         self._lbl_page_badge.setStyleSheet(
             f"background-color: {bg}; color: {fg};"
+            f"border: 1px solid {p.divider};"
             "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700;"
         )
 
@@ -407,8 +409,8 @@ class InspectorPanel(GlassPanel):
     def _refresh_preview_pixmap(self) -> None:
         if self._current_pixmap is None or self._current_pixmap.isNull():
             return
-        target_w = max(180, self._preview_frame.width() - 18)
-        target_h = max(160, self._preview_frame.height() - 18)
+        target_w = max(160, self._preview_frame.width() - 14)
+        target_h = max(130, self._preview_frame.height() - 14)
         scaled = self._current_pixmap.scaled(
             target_w,
             target_h,

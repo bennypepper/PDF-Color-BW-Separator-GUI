@@ -99,6 +99,15 @@ def test_gui_landing_workbench_presets_overrides_theme_and_export(qapp, tmp_path
     assert b_out.exists()
     assert win._btn_open_folder.isVisible()
 
+    # Back / Home button returns cleanly to landing with Resume option, and returns to workbench
+    assert win._btn_home.isVisible()
+    win.go_home()
+    assert win._stack.currentIndex() == 0
+    assert win._btn_resume.isVisible()
+    win.return_to_workbench()
+    assert win._stack.currentIndex() == 1
+    assert win._btn_home.isVisible()
+
     # Reset defaults restores Balanced preset
     win._inspector.reset_defaults()
     assert win._inspector.current_settings == PRESET_BY_KEY["balanced"].settings

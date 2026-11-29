@@ -38,6 +38,7 @@ from pdf_separator.gui.icons import create_app_icon, create_app_icon_pixmap, mak
 from pdf_separator.gui.inspector import InspectorPanel
 from pdf_separator.gui.page_grid import PageGridModel, PageGridView
 from pdf_separator.gui.theme import build_stylesheet, get_palette
+from pdf_separator.gui.win_backdrop import apply_native_window_theme
 from pdf_separator.gui.workers import AnalyzeRunner, ExportRunner, PreviewRunner
 from pdf_separator.presets import DetectionSettings
 
@@ -173,11 +174,18 @@ class PDFSeparatorWindow(QMainWindow):
         # ── 1. TOP FLOATING GLASS CHROME (SINGLE COMPACT ROW) ───────────────
         self._top_bar = GlassPanel(self._palette, role="chrome", radius=8)
         top_lay = QHBoxLayout(self._top_bar)
-        top_lay.setContentsMargins(12, 8, 12, 8)
-        top_lay.setSpacing(10)
+        top_lay.setContentsMargins(10, 7, 10, 7)
+        top_lay.setSpacing(8)
+
+        self._btn_home = QPushButton("Home")
+        self._btn_home.setToolTip("Return to Home / Dropzone")
+        self._btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_home.setVisible(False)
+        self._btn_home.clicked.connect(self.go_home)
+        top_lay.addWidget(self._btn_home)
 
         icon_lbl = QLabel()
-        icon_lbl.setPixmap(create_app_icon_pixmap(28))
+        icon_lbl.setPixmap(create_app_icon_pixmap(26))
         top_lay.addWidget(icon_lbl)
 
         title_box = QVBoxLayout()
@@ -259,11 +267,18 @@ class PDFSeparatorWindow(QMainWindow):
         dc_btns.addWidget(self._btn_landing_open)
 
         self._btn_sample = QPushButton("Try Sample PDF")
-        self._btn_sample.setMinimumHeight(38)
+        self._btn_sample.setMinimumHeight(36)
         self._btn_sample.setCursor(Qt.CursorShape.PointingHandCursor)
         self._btn_sample.clicked.connect(self.open_sample_pdf)
         self._btn_sample.setVisible(_find_sample_pdf() is not None)
         dc_btns.addWidget(self._btn_sample)
+
+        self._btn_resume = QPushButton("Return to Document")
+        self._btn_resume.setMinimumHeight(36)
+        self._btn_resume.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_resume.setVisible(False)
+        self._btn_resume.clicked.connect(self.return_to_workbench)
+        dc_btns.addWidget(self._btn_resume)
 
         dc_btns.addStretch(1)
         dc_lay.addSpacing(6)
@@ -459,13 +474,14 @@ class PDFSeparatorWindow(QMainWindow):
         self._chk_grayscale_bw.set_palette_tokens(self._palette)
 
         p = self._palette
-        self._btn_open.setIcon(make_glyph_icon("open", p.accent_text, 16))
-        self._btn_landing_open.setIcon(make_glyph_icon("open", p.accent_text, 16))
+        self._btn_home.setIcon(make_glyph_icon("back", p.ink_primary, 15))
+        self._btn_open.setIcon(make_glyph_icon("open", p.primary_fg, 16))
+        self._btn_landing_open.setIcon(make_glyph_icon("open", p.primary_fg, 16))
         self._btn_sample.setIcon(make_glyph_icon("spark", p.ink_primary, 16))
         self._btn_about.setIcon(make_glyph_icon("info", p.ink_primary, 16))
         self._btn_copy_color.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
         self._btn_copy_bw.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
-        self._btn_save_both.setIcon(make_glyph_icon("export", p.accent_text, 16))
+        self._btn_save_both.setIcon(make_glyph_icon("export", p.primary_fg, 16))
         if self._theme_mode == "light":
             self._btn_theme.setText("Dark")
             self._btn_theme.setIcon(make_glyph_icon("moon", p.ink_primary, 16))
@@ -473,9 +489,33 @@ class PDFSeparatorWindow(QMainWindow):
             self._btn_theme.setText("Light")
             self._btn_theme.setIcon(make_glyph_icon("sun", p.ink_primary, 16))
 
+        # Sync native Windows 10/11 OS titlebar with Light / Dark mode
+        apply_native_window_theme(int(self.winId()), dark=(self._theme_mode == "dark"))
+
         # Refresh active selected page badge with new palette colors
         if self._summary is not None and self._selected_page_index is not None:
             self._inspector.set_selected_page(self._summary.pages[self._selected_page_index])
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        apply_native_window_theme(int(self.winId()), dark=(self._theme_mode == "dark"))
+
+    def go_home(self) -> None:
+        """Navigate back to the clean Home / Dropzone landing view."""
+        self._stack.setCurrentIndex(0)
+        self._btn_home.setVisible(False)
+        if self._analysis is not None:
+            self._btn_resume.setText(f"Resume: {self._analysis.pdf_path.name[:24]}")
+            self._btn_resume.setVisible(True)
+        else:
+            self._btn_resume.setVisible(False)
+
+    def return_to_workbench(self) -> None:
+        """Return from Home back to the currently analyzed document."""
+        if self._analysis is not None:
+            self._stack.setCurrentIndex(1)
+            self._btn_home.setVisible(True)
+            self._btn_resume.setVisible(False)
 
     def toggle_theme(self) -> None:
         self.apply_theme("dark" if self._theme_mode == "light" else "light")
@@ -583,6 +623,8 @@ class PDFSeparatorWindow(QMainWindow):
             f"{result.pdf_path.name}  •  {result.total_pages} pages  •  scanned in {result.elapsed_sec:.2f}s"
         )
         self._stack.setCurrentIndex(1)
+        self._btn_home.setVisible(True)
+        self._btn_resume.setVisible(False)
         self._reclassify(reset_model=True)
 
         if result.total_pages > 0:

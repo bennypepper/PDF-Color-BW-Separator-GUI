@@ -1,4 +1,4 @@
-"""Authentic Desktop Liquid Glass primitives: AuroraCanvas, GlassPanel, and ScrollEdgeFade."""
+"""Authentic Monochrome Desktop Liquid Glass primitives with real backdrop blur & specular rims."""
 
 from __future__ import annotations
 
@@ -19,20 +19,19 @@ from PySide6.QtWidgets import QFrame, QWidget
 from pdf_separator.gui.theme import GlassPalette
 
 
-def _fast_box_blur_rgba(img_arr: np.ndarray, radius: int = 7, passes: int = 3) -> np.ndarray:
-    """Pure-NumPy O(N) separable 3-pass box blur (approximates smooth Gaussian blur)."""
+def _fast_box_blur_rgba(img_arr: np.ndarray, radius: int = 8, passes: int = 3) -> np.ndarray:
+    """Pure-NumPy O(N) separable 3-pass box blur approximating smooth Gaussian blur."""
     arr = img_arr.astype(np.float32)
     h, w, _ = arr.shape
     k = 2 * radius + 1
     if h < k or w < k:
         return img_arr
     for _ in range(passes):
-        # Horizontal pass
         padded = np.pad(arr, ((0, 0), (radius, radius), (0, 0)), mode="edge")
         csum = np.cumsum(padded, axis=1)
         csum = np.concatenate([np.zeros((h, 1, 4), dtype=np.float32), csum], axis=1)
         arr = (csum[:, k:, :] - csum[:, :-k, :]) / k
-        # Vertical pass
+
         padded = np.pad(arr, ((radius, radius), (0, 0), (0, 0)), mode="edge")
         csum = np.cumsum(padded, axis=0)
         csum = np.concatenate([np.zeros((1, w, 4), dtype=np.float32), csum], axis=0)
@@ -41,7 +40,7 @@ def _fast_box_blur_rgba(img_arr: np.ndarray, radius: int = 7, passes: int = 3) -
 
 
 class AuroraCanvas(QWidget):
-    """Root backdrop painting a soft 4-orb chromatic mesh and caching a blurred refraction map."""
+    """Subtle monochrome architectural studio canvas caching a blurred refraction map."""
 
     def __init__(self, palette: GlassPalette, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -70,7 +69,6 @@ class AuroraCanvas(QWidget):
         h = max(self.height(), 64)
         self._cached_size = (w, h)
 
-        # Render at 1/4 scale for silky-smooth aurora gradients & fast 28px-equivalent blur
         sw = max(160, w // 4)
         sh = max(120, h // 4)
         img = QImage(sw, sh, QImage.Format.Format_RGBA8888)
@@ -102,7 +100,6 @@ class AuroraCanvas(QWidget):
             Qt.TransformationMode.SmoothTransformation,
         )
 
-        # Compute real blurred refraction buffer via 3-pass separable box blur
         ptr = img.bits()
         buf = np.frombuffer(ptr, dtype=np.uint8).reshape((sh, sw, 4)).copy()
         blurred_arr = _fast_box_blur_rgba(buf, radius=8, passes=3)
@@ -134,7 +131,12 @@ class AuroraCanvas(QWidget):
 
 
 class GlassPanel(QFrame):
-    """Squarish desktop frosted glass panel with real backdrop blur & white specular rim."""
+    """Squarish desktop frosted glass panel with real backdrop blur & neutral white specular rim.
+
+    Optionally accepts a live `refraction_source` widget (such as a scrolling thumbnail
+    viewport that extends behind the glass bar) so scrolled PDF pages visibly refract and
+    softly glow through the frosted glass surface.
+    """
 
     def __init__(
         self,
@@ -148,11 +150,18 @@ class GlassPanel(QFrame):
         self._palette = palette
         self._role = role
         self._radius = radius
+        self._refraction_source: QWidget | None = None
+        self._is_sampling_refraction = False
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFrameShape(QFrame.Shape.NoFrame)
 
     def set_palette_tokens(self, palette: GlassPalette) -> None:
         self._palette = palette
+        self.update()
+
+    def set_refraction_source(self, source: QWidget | None) -> None:
+        """Bind a sibling scrollable widget whose pixels should live-blur through this glass."""
+        self._refraction_source = source
         self.update()
 
     def _find_aurora_canvas(self) -> AuroraCanvas | None:
@@ -162,6 +171,54 @@ class GlassPanel(QFrame):
                 return widget
             widget = widget.parentWidget()
         return None
+
+    def _sample_blurred_live_source(self) -> QPixmap | None:
+        src = self._refraction_source
+        if src is None or not src.isVisible() or self._is_sampling_refraction:
+            return None
+        w, h = self.width(), self.height()
+        if w < 16 or h < 12:
+            return None
+        # Compute intersection of this glass bar mapped into source coordinates
+        top_left = self.mapTo(src, QPoint(0, 0))
+        region = QRect(top_left.x(), top_left.y(), w, h).intersected(src.rect())
+        if region.width() < 16 or region.height() < 8:
+            return None
+
+        self._is_sampling_refraction = True
+        try:
+            grabbed = src.grab(region)
+        finally:
+            self._is_sampling_refraction = False
+
+        if grabbed.isNull():
+            return None
+
+        # Downscale 3x -> 3-pass separable blur -> smooth upscale (fast ~1.5ms real optical blur!)
+        sw = max(24, region.width() // 3)
+        sh = max(12, region.height() // 3)
+        small = grabbed.toImage().convertToFormat(QImage.Format.Format_RGBA8888).scaled(
+            sw,
+            sh,
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        ptr = small.bits()
+        arr = np.frombuffer(ptr, dtype=np.uint8).reshape((sh, sw, 4)).copy()
+        blurred = _fast_box_blur_rgba(arr, radius=6, passes=3)
+        out_img = QImage(
+            blurred.data,
+            sw,
+            sh,
+            sw * 4,
+            QImage.Format.Format_RGBA8888,
+        ).copy()
+        return QPixmap.fromImage(out_img).scaled(
+            region.width(),
+            region.height(),
+            Qt.AspectRatioMode.IgnoreAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
 
     def paintEvent(self, event) -> None:  # noqa: N802
         rect = QRectF(self.rect()).adjusted(0.6, 0.6, -0.6, -0.6)
@@ -174,18 +231,26 @@ class GlassPanel(QFrame):
         path = QPainterPath()
         path.addRoundedRect(rect, self._radius, self._radius)
 
-        # 1. Clip & paint real blurred aurora backdrop aligned to global window coordinates
         painter.save()
         painter.setClipPath(path)
+
+        # 1. Base blurred backdrop from AuroraCanvas
         aurora = self._find_aurora_canvas()
         if aurora is not None:
             backdrop = aurora.blurred_backdrop()
             if backdrop is not None:
                 origin = self.mapTo(aurora, QPoint(0, 0))
-                src = QRect(origin.x(), origin.y(), self.width(), self.height())
-                painter.drawPixmap(self.rect(), backdrop, src)
+                src_rect = QRect(origin.x(), origin.y(), self.width(), self.height())
+                painter.drawPixmap(self.rect(), backdrop, src_rect)
 
-        # 2. Translucent vertical frost gradient (calibrated 48-68% density)
+        # 2. Live blurred refraction of scrolled content passing behind this glass bar
+        live_blur = self._sample_blurred_live_source()
+        if live_blur is not None:
+            painter.setOpacity(0.55 if self._palette.mode == "light" else 0.45)
+            painter.drawPixmap(0, 0, live_blur)
+            painter.setOpacity(1.0)
+
+        # 3. Calibrated neutral translucent frost fill (pure white on Light, smoked obsidian on Dark)
         if self._role == "chrome":
             top_c = QColor(self._palette.chrome_top)
             bot_c = QColor(self._palette.chrome_bottom)
@@ -201,22 +266,20 @@ class GlassPanel(QFrame):
         frost.setColorAt(1.0, bot_c)
         painter.fillPath(path, frost)
 
-        # Subtle top inner gloss sheen (soft overhead reflection)
-        sheen = QLinearGradient(rect.topLeft(), QPoint(int(rect.left()), int(rect.top() + min(28, rect.height() * 0.3))))
-        sheen_top = QColor(255, 255, 255, 42 if self._palette.mode == "light" else 16)
-        sheen_end = QColor(255, 255, 255, 0)
-        sheen.setColorAt(0.0, sheen_top)
-        sheen.setColorAt(1.0, sheen_end)
+        # Subtle overhead specular liquid sheen
+        sheen_h = min(22.0, rect.height() * 0.28)
+        sheen = QLinearGradient(rect.topLeft(), QPoint(int(rect.left()), int(rect.top() + sheen_h)))
+        sheen.setColorAt(0.0, QColor(255, 255, 255, 52 if self._palette.mode == "light" else 18))
+        sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
         painter.fillPath(path, sheen)
         painter.restore()
 
-        # 3. Neutral white vertical specular rim stroke (zero saturated colored border)
+        # 4. Crisp 1px neutral specular rim stroke
         rim = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         rim.setColorAt(0.0, QColor(self._palette.rim_top))
-        rim.setColorAt(0.48, QColor(self._palette.rim_mid))
+        rim.setColorAt(0.50, QColor(self._palette.rim_mid))
         rim.setColorAt(1.0, QColor(self._palette.rim_bottom))
-        pen = QPen(rim, 1.2)
-        painter.setPen(pen)
+        painter.setPen(QPen(rim, 1.1))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
@@ -224,13 +287,13 @@ class GlassPanel(QFrame):
 
 
 class ScrollEdgeFade(QWidget):
-    """Non-interactive progressive edge fade softening scrolled thumbnails under floating chrome."""
+    """Non-interactive progressive edge fade softening scrolled thumbnails near floating glass."""
 
     def __init__(
         self,
         palette: GlassPalette,
         *,
-        edge: str = "top",  # "top" or "bottom"
+        edge: str = "top",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -249,9 +312,9 @@ class ScrollEdgeFade(QWidget):
         grad = QLinearGradient(0, 0, 0, self.height())
         if self._edge == "top":
             c0 = QColor(base)
-            c0.setAlphaF(0.76)
+            c0.setAlphaF(0.72)
             c1 = QColor(base)
-            c1.setAlphaF(0.32)
+            c1.setAlphaF(0.28)
             c2 = QColor(base)
             c2.setAlphaF(0.0)
             grad.setColorAt(0.0, c0)
@@ -261,9 +324,9 @@ class ScrollEdgeFade(QWidget):
             c0 = QColor(base)
             c0.setAlphaF(0.0)
             c1 = QColor(base)
-            c1.setAlphaF(0.36)
+            c1.setAlphaF(0.30)
             c2 = QColor(base)
-            c2.setAlphaF(0.78)
+            c2.setAlphaF(0.74)
             grad.setColorAt(0.0, c0)
             grad.setColorAt(0.55, c1)
             grad.setColorAt(1.0, c2)
