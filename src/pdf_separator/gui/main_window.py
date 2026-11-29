@@ -38,7 +38,10 @@ from pdf_separator.gui.icons import create_app_icon, create_app_icon_pixmap, mak
 from pdf_separator.gui.inspector import InspectorPanel
 from pdf_separator.gui.page_grid import PageGridModel, PageGridView
 from pdf_separator.gui.theme import build_stylesheet, get_palette
-from pdf_separator.gui.win_backdrop import apply_native_window_theme
+from pdf_separator.gui.win_backdrop import (
+    apply_native_acrylic_backdrop,
+    is_win11_acrylic_supported,
+)
 from pdf_separator.gui.workers import AnalyzeRunner, ExportRunner, PreviewRunner
 from pdf_separator.presets import DetectionSettings
 
@@ -72,14 +75,19 @@ class AboutGlassDialog(QDialog):
         self.setWindowTitle(f"About {__app_name__}")
         self.setFixedSize(470, 390)
         palette = get_palette(theme_mode, solid=solid)
+        self._theme_mode = theme_mode
+        self._solid = solid
+        self._use_acrylic = is_win11_acrylic_supported() and not solid
+        if self._use_acrylic:
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
 
-        canvas = AuroraCanvas(palette)
-        root.addWidget(canvas)
+        self._canvas = AuroraCanvas(palette, native_acrylic=self._use_acrylic)
+        root.addWidget(self._canvas)
 
-        c_lay = QVBoxLayout(canvas)
+        c_lay = QVBoxLayout(self._canvas)
         c_lay.setContentsMargins(16, 16, 16, 16)
 
         panel = GlassPanel(palette, role="panel", radius=8)
@@ -130,6 +138,15 @@ class AboutGlassDialog(QDialog):
         btn_row.addWidget(btn_ok)
         p_lay.addLayout(btn_row)
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        active = apply_native_acrylic_backdrop(
+            int(self.winId()),
+            enabled=self._use_acrylic,
+            dark=(self._theme_mode == "dark"),
+        )
+        self._canvas.set_native_acrylic(active)
+
 
 class PDFSeparatorWindow(QMainWindow):
     """Primary 2-pane Desktop Liquid Glass application window."""
@@ -138,7 +155,12 @@ class PDFSeparatorWindow(QMainWindow):
         super().__init__()
         self._theme_mode = initial_theme if initial_theme in ("light", "dark") else "light"
         self._solid_panels = False
+        self._native_acrylic = is_win11_acrylic_supported()
         self._palette = get_palette(self._theme_mode, solid=self._solid_panels)
+
+        if self._native_acrylic:
+            # Allows Windows 11 DWM Acrylic blur to shine through the client area
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         self.setWindowTitle(__app_name__)
         self.setWindowIcon(create_app_icon())
@@ -171,7 +193,7 @@ class PDFSeparatorWindow(QMainWindow):
         self.apply_theme(self._theme_mode)
 
     def _build_ui(self) -> None:
-        self._canvas = AuroraCanvas(self._palette)
+        self._canvas = AuroraCanvas(self._palette, native_acrylic=self._native_acrylic)
         self.setCentralWidget(self._canvas)
 
         root = QVBoxLayout(self._canvas)
@@ -505,8 +527,15 @@ class PDFSeparatorWindow(QMainWindow):
             self._btn_theme.setText("Light")
             self._btn_theme.setIcon(make_glyph_icon("sun", p.ink_primary, 16))
 
-        # Sync native Windows 10/11 OS titlebar with Light / Dark mode
-        apply_native_window_theme(int(self.winId()), dark=(self._theme_mode == "dark"))
+        # Sync native Windows 11 DWM Acrylic see-through blur & Light/Dark OS titlebar
+        acrylic_active = apply_native_acrylic_backdrop(
+            int(self.winId()),
+            enabled=(self._native_acrylic and not self._solid_panels),
+            dark=(self._theme_mode == "dark"),
+        )
+        self._canvas.set_native_acrylic(acrylic_active)
+        self._top_fade.set_fade_enabled(not acrylic_active)
+        self._bot_fade.set_fade_enabled(not acrylic_active)
 
         # Refresh active selected page badge with new palette colors
         if self._summary is not None and self._selected_page_index is not None:
@@ -517,7 +546,14 @@ class PDFSeparatorWindow(QMainWindow):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        apply_native_window_theme(int(self.winId()), dark=(self._theme_mode == "dark"))
+        acrylic_active = apply_native_acrylic_backdrop(
+            int(self.winId()),
+            enabled=(self._native_acrylic and not self._solid_panels),
+            dark=(self._theme_mode == "dark"),
+        )
+        self._canvas.set_native_acrylic(acrylic_active)
+        self._top_fade.set_fade_enabled(not acrylic_active)
+        self._bot_fade.set_fade_enabled(not acrylic_active)
 
     def go_home(self) -> None:
         """Navigate back to the clean Home / Dropzone landing view."""
