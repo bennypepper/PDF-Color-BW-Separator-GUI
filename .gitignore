@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
 
 # PyInstaller / Executables / Build outputs
 build/
@@ -9,7 +12,7 @@ dist/
 *.spec
 *.exe
 
-# Output PDFs (Ignore all generated PDFs except example.pdf)
+# Output PDFs (ignore generated PDFs except bundled public-domain example.pdf)
 *.pdf
 !example.pdf
 
@@ -20,7 +23,9 @@ env/
 .idea/
 .vscode/
 
-# Logs & Temporary Files
+# Secrets & local config
+.env
+.env.*
+config.toml
 *.log
 tmp/
-config.toml

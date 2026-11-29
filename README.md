@@ -1,111 +1,124 @@
 # PDF Color & Black-and-White Separator
 
-A desktop application designed to scan PDF documents, differentiate color pages from black-and-white (grayscale) pages using multi-core parallel RAM processing, and split them into separate output PDF files.
+A high-performance desktop GUI and CLI application for inspecting PDF documents, accurately differentiating color pages from black-and-white (grayscale) pages across CPU cores, and exporting clean split PDFs or print-ready page ranges.
 
-Developed by **Benny Pepper**.
-
----
-
-## Attribution & Credits
-
-This project is based on and inspired by the original command-line separator developed by [RicePasteM](https://github.com/RicePasteM):
-- **Original Repository**: [RicePasteM/Color-BW-Separator-for-PDF](https://github.com/RicePasteM/Color-BW-Separator-for-PDF)
-
-This version expands upon the original work by introducing a modern CustomTkinter graphical user interface, an interactive real-time sensitivity controller, 2-sided printing layout preservation, direct memory buffer reading, and multi-core CPU parallel page scanning.
+Developed by **Benny Pepper** with a desktop Liquid Glass interface (Light & Dark Mode) powered by **PySide6 (Qt 6)**, **PyMuPDF**, and **NumPy**.
 
 ---
 
-## Quick Start (Downloads & Executable)
+## Highlights (v3.0)
 
-Download the standalone Windows application directly from the **[GitHub Releases Page](https://github.com/bennypepper/PDF-Color-BW-Separator-GUI/releases/tag/v2.0.0)**.
-
-- **`PDF_Color_BW_Separator.exe`** (Standalone Windows Executable)
-- **`Run_App.bat`** (Batch Launcher for Windows)
-
----
-
-## Sensitivity Threshold Cheatsheet
-
-The application includes an **Advanced Sensitivity Panel** (`Advanced Sensitivity` button in the GUI) to adjust detection behavior depending on your document type:
-
-| Use Case / Goal | Saturation Threshold | Color Pixel Fraction | Description / Expected Behavior |
-| :--- | :---: | :---: | :--- |
-| **Default (Balanced)** | `0.35` | `0.0010` *(0.1%)* | Standard detection. Accurately catches color diagrams, charts, photos, and colored headers. |
-| **Strict Color Only**<br>*(Ignore pastel tones & watermarks)* | `0.45` – `0.50` | `0.0030` – `0.0050` *(0.3% – 0.5%)* | Treats soft lavender/beige backgrounds, pastel highlights, and small corner logos as black-and-white. |
-| **High Sensitivity**<br>*(Catch tiny logos, links & beige tones)* | `0.20` – `0.25` | `0.0003` – `0.0005` *(0.03% – 0.05%)* | Detects 1-pixel thin blue hyperlinks, small colored stamps, faint cream/beige tints, and subtle graphics. |
-| **Ignore Corner Stamps / Logos Only** | `0.35` | `0.0030` *(0.3%)* | Keeps standard color detection but ignores small header/footer logos that occupy under 0.3% of the page area. |
+- **Desktop Liquid Glass Workbench (Light & Dark Mode)**: Squarish native desktop panels with live backdrop-blurred frost, neutral white specular rims, scroll-edge fades, and WCAG AA+ legibility.
+- **Visual Page Thumbnail Grid**: Virtualized thumbnail view of every page with filter tabs (`All`, `Color`, `B&W`, `Paired`, `Manual`), clear status badges, and native drag-and-drop anywhere on the window.
+- **Live Page Inspector & Color Pixel Heatmap**: Click any page to inspect it at high resolution and toggle **"Highlight detected color pixels"** to see the exact pixels triggering color detection (e.g., real charts vs. tiny blue hyperlinks).
+- **1-Click Per-Page Manual Overrides**: Double-click any page thumbnail, click its badge, press `Space`, or right-click to force a page between Color and B&W.
+- **Instant (<5 ms) Sensitivity Presets & Stepped Controls**: Pre-computed 2D `(chroma x saturation)` page histograms let you switch between `High`, `Balanced`, and `Strict` presets or adjust stepped sliders with visible tick lines and step labels without re-rendering the PDF.
+- **Noise-Resistant Color Detection**: Combines HSV saturation with a calibrated minimum RGB chroma floor so near-black JPEG compression fringes and warm off-white paper scans are never falsely billed as color.
+- **2-Sided (Duplex) Sheet Pairing**: Keeps front and back pages of the same physical sheet together in the Color batch, with clear `PAIRED` badges showing the linked partner page.
+- **True Grayscale B&W Export & Copyable Print Ranges**: Copy compact ranges (`1-4, 6-30, 37`) directly into print dialogs, or export optimized split PDFs with optional DeviceGray conversion for tinted/overridden B&W pages.
+- **Thread-Safe Multi-Core Scanning & Encrypted PDF Support**: Uses `ProcessPoolExecutor` with per-worker PyMuPDF document handles, live progress with cancellation, and password prompt support for protected PDFs.
 
 ---
 
-## Cross-Platform Compatibility (macOS & Linux)
+## Quick Start
 
-While `PDF_Color_BW_Separator.exe` is pre-compiled specifically for Windows, the Python source code (`gui.py`) is **100% cross-platform** and runs natively on **Windows, macOS (Intel & Apple Silicon), and Linux**.
+### Option 1: Standalone Windows Release
+Download the pre-built executable and checksum file from the **[GitHub Releases Page](https://github.com/bennypepper/PDF-Color-BW-Separator-GUI/releases)**:
+- `PDF_Color_BW_Separator.exe`
+- `SHA256SUMS.txt`
 
-### Running Source on macOS / Linux:
-1. Install Python 3.9+ and required dependencies:
-   ```bash
-   pip3 install -r requirements.txt
-   ```
-2. Launch the application:
-   ```bash
-   python3 gui.py
-   ```
+### Option 2: Run from Source (Windows, macOS & Linux)
+Requires Python `3.10+`.
 
-### Building Native Executables on macOS / Linux:
-To compile a native executable bundle (`.app` on macOS or Linux binary) for your specific operating system:
 ```bash
-pip3 install pyinstaller
-pyinstaller --noconsole --onefile --name "PDF_Color_BW_Separator" --collect-all customtkinter gui.py
+git clone https://github.com/bennypepper/PDF-Color-BW-Separator-GUI.git
+cd PDF-Color-BW-Separator-GUI
+python -m venv .venv
+# Activate venv:
+#   Windows: .venv\Scripts\activate
+#   macOS/Linux: source .venv/bin/activate
+pip install -e .
+```
+
+Launch the desktop GUI:
+```bash
+python gui.py
+# Or open a PDF directly:
+python gui.py path/to/document.pdf
+```
+
+Or use the full command-line interface:
+```bash
+# Print compact ranges as JSON without writing files
+python main.py example.pdf --ranges-only --json
+
+# Export split PDFs to an output directory with Strict preset & true grayscale B&W
+python main.py document.pdf -o ./output --preset strict --grayscale-bw
+
+# Single-sided mode for password-protected PDF
+python main.py locked.pdf --single-sided --password "my-password"
 ```
 
 ---
 
-## Features
+## Sensitivity Presets & Stepped Parameters
 
-- **Full-Width File Selector**: Open and analyze any PDF document.
-- **Multi-Core Parallel Scanning**: Scans pages across all CPU cores concurrently at over 25 pages per second.
-- **Real-Time Page Summaries**: Displays total page count, color page count, and grayscale page count.
-- **Interactive Page Lists**: Displays 1-indexed page numbers for color and grayscale sections.
-- **2-Sided Printing Mode**: Preserves double-sided page pair layouts so duplex printing alignment is maintained.
-- **Advanced Sensitivity Controls**: Adjust Saturation Threshold and Color Pixel Fraction to customize detection for soft/pastel colors or watermarks.
-- **Flexible Export**: Save color pages, grayscale pages, or export both simultaneously.
+| Preset | Saturation | Min RGB Chroma Floor | Min Color Area | Best For |
+| :--- | :---: | :---: | :---: | :--- |
+| **High** | `14%` | `12 / 255` | `0.03%` | Catching 1-pixel blue hyperlinks, tiny stamps, and subtle pastel highlights. |
+| **Balanced** *(Default)* | `24%` | `20 / 255` | `0.10%` | Standard reports, textbooks, charts, photos, and colored headers while filtering JPEG noise. |
+| **Strict** | `44%` | `36 / 255` | `0.35%` | Ignoring soft pastels, cream/warm paper tints, watermarks, and small corner logos. |
+
+Fine-tune all three parameters live using the stepped sliders in the right-hand Inspector panel. Every adjustment reclassifies the entire document instantaneously.
 
 ---
 
-## Running from Source
+## Keyboard Shortcuts
 
-To run the application directly from Python source code:
+- `Space` or **Double-Click** on a thumbnail: Toggle selected page between Color and B&W
+- **Click Badge** (`COLOR` / `B&W` / `PAIRED`): Quick toggle override
+- **Right-Click** on a thumbnail: Force Color, Force B&W, Reset to Auto, or Reset All Overrides
+- **Drag & Drop**: Drop any `.pdf` file anywhere on the window to analyze it
 
-1. Install required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+---
 
-2. Launch the GUI application:
-   ```bash
-   python gui.py
-   ```
+## Development & Testing
 
-3. Or run the command-line interface:
-   ```bash
-   python main.py
-   ```
+```bash
+pip install -e ".[dev]"
+ruff check src tests main.py gui.py
+QT_QPA_PLATFORM=offscreen pytest -v
+```
+
+### Building a Standalone Executable
+
+```bash
+pyinstaller --noconfirm --clean --windowed --onefile \
+  --name "PDF_Color_BW_Separator" \
+  --icon "assets/app_icon.ico" \
+  --add-data "example.pdf:." \
+  --paths "src" \
+  gui.py
+```
+*(On Windows PowerShell, use `--add-data "example.pdf;."` with a semicolon.)*
 
 ---
 
 ## Project Structure
 
-- `PDF_Color_BW_Separator.exe` - Standalone Windows executable
-- `Run_App.bat` - 1-Click Windows batch launcher
-- `gui.py` - CustomTkinter GUI application source (Cross-Platform)
-- `main.py` - Core PDF scanning and splitting library (Cross-Platform)
-- `example.pdf` - Public domain sample PDF (The Tale of Peter Rabbit)
-- `requirements.txt` - Python dependencies list
-- `README.md` - Application documentation
-- `LICENSE` - MIT License
+- `src/pdf_separator/engine.py` - Multi-core PyMuPDF analyzer, 2D chroma/saturation histogram engine, duplex pairing, preview heatmap renderer, and PDF exporter
+- `src/pdf_separator/presets.py` - Calibrated `High` / `Balanced` / `Strict` presets and discrete slider step ladders
+- `src/pdf_separator/cli.py` - Full `argparse` CLI with JSON and range-only modes
+- `src/pdf_separator/gui/` - PySide6 Desktop Liquid Glass UI (`main_window.py`, `glass.py`, `theme.py`, `controls.py`, `page_grid.py`, `inspector.py`, `workers.py`, `icons.py`)
+- `assets/` - Custom multi-resolution application icon (`app_icon.ico`, `app_icon.png`)
+- `gui.py` & `main.py` - Top-level GUI and CLI entrypoints (plus backwards-compatible API shims)
+- `tests/` - Unit, CLI, and headless Qt GUI integration tests
+- `example.pdf` - Public domain sample PDF (*The Tale of Peter Rabbit*)
 
 ---
 
-## License
+## Attribution & License
 
-This project is licensed under the [MIT License](LICENSE).
+Inspired by the original command-line separator by [RicePasteM](https://github.com/RicePasteM/Color-BW-Separator-for-PDF).
+
+Licensed under the [MIT License](LICENSE).
