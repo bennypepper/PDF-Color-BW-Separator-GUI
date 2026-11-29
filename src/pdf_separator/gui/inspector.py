@@ -1,454 +1,521 @@
-"""Right-hand Live Page Inspector + Presets + Stepped Parameter Controls inside Liquid Glass."""
+"""Floating 2-tab Inspector panel (Page | Document) matching pdf-separator-redesign.html."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from pdf_separator.engine import PageClassification
-from pdf_separator.gui.controls import GlassCheckBox, SegmentedPresetBar, SteppedParameterSlider
-from pdf_separator.gui.glass import GlassPanel
+from pdf_separator.engine import ClassificationSummary, PageClassification
+from pdf_separator.gui.controls import CleanSliderRow, SegmentedControl, ToggleSwitch
+from pdf_separator.gui.glass import FloatingGlass
 from pdf_separator.gui.icons import make_glyph_icon
-from pdf_separator.gui.theme import GlassPalette
-from pdf_separator.presets import (
-    CHROMA_STEPS,
-    FRACTION_STEPS,
-    PRESET_BY_KEY,
-    PRESETS,
-    SATURATION_STEPS,
-    DetectionSettings,
-    match_preset_key,
-)
+from pdf_separator.gui.theme import ThemeTokens
+from pdf_separator.presets import PRESET_BY_KEY, DetectionSettings, match_preset_key
 
 
-def _fmt_sat(v: int | float) -> str:
-    return f"{int(round(float(v) * 100))}%"
+def format_page_status(cls: PageClassification, threshold: float) -> str:
+    """Plain-English explanation of why a page is Color, B&W, Paired, or Needs Review."""
+    pct = cls.color_fraction * 100.0
+    lim = threshold * 100.0
+    if cls.paired_with is not None and not cls.raw_is_color:
+        extra = (
+            " To print this sheet in B&W, set both sides to B&W."
+            if cls.override is False
+            else ""
+        )
+        return f"Prints in color to stay on the same sheet as page {cls.paired_with + 1}.{extra}"
+    if cls.override is not None:
+        return f"You set this page to {'color' if cls.override else 'B&W'}."
+    if cls.needs_review:
+        return f"Some color found ({pct:.2f}%), below your {lim:.2f}% limit. Check before printing."
+    if cls.final_is_color:
+        return f"Color. Detected on {pct:.2f}% of this page."
+    if pct > 0.0:
+        return f"B&W. Color on {pct:.2f}% is below your limit."
+    return "B&W. No color detected."
 
 
-def _lvl_sat(v: int | float) -> str:
-    f = float(v)
-    if f <= 0.16:
-        return "Very sensitive"
-    if f <= 0.30:
-        return "Balanced"
-    if f <= 0.50:
-        return "Strict"
-    return "Vivid only"
+class _LargePreviewLabel(QLabel):
+    """Full-width/full-height aspect-preserving paper preview supporting double-click enlarge."""
+
+    doubleClicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._source: QPixmap | None = None
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Double-click or press Space to enlarge")
+        self.setMinimumHeight(230)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def set_preview_pixmap(self, pix: QPixmap | None) -> None:
+        self._source = pix
+        self._rescale()
+
+    def _rescale(self) -> None:
+        if self._source is None or self._source.isNull():
+            self.setPixmap(QPixmap())
+            self.setText("Select a page to inspect")
+            return
+        w = max(140, self.width() - 8)
+        h = max(180, self.height() - 8)
+        scaled = self._source.scaled(
+            w,
+            h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self.setText("")
+        self.setPixmap(scaled)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._rescale()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.doubleClicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
 
-def _fmt_chroma(v: int | float) -> str:
-    return f"{int(v)}"
+class _ResizeGrip(QWidget):
+    """Subtle left-edge resize handle for dragging the floating Inspector width (300..480px)."""
+
+    widthRequested = Signal(int)
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._dragging = False
+        self._start_global_x = 0
+        self._start_width = 348
+        self.setFixedWidth(8)
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setToolTip("Drag to resize inspector")
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._start_global_x = int(event.globalPosition().x())
+            self._start_width = self.parentWidget().width()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._dragging:
+            dx = self._start_global_x - int(event.globalPosition().x())
+            self.widthRequested.emit(max(300, min(480, self._start_width + dx)))
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self._dragging:
+            self._dragging = False
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
-def _lvl_chroma(v: int | float) -> str:
-    iv = int(v)
-    if iv <= 12:
-        return "Catches faint tint"
-    if iv <= 24:
-        return "Filters B&W noise"
-    if iv <= 40:
-        return "Ignores pastels"
-    return "Strong ink only"
-
-
-def _fmt_frac(v: int | float) -> str:
-    pct = float(v) * 100.0
-    return f"{pct:.2f}%"
-
-
-def _lvl_frac(v: int | float) -> str:
-    f = float(v)
-    if f <= 0.0004:
-        return "Catches links"
-    if f <= 0.0015:
-        return "Balanced"
-    if f <= 0.0040:
-        return "Skips small logos"
-    return "Large graphics"
-
-
-class InspectorPanel(GlassPanel):
-    """Squarish frosted glass side panel combining Live Page Preview + Stepped Controls."""
+class InspectorPanel(FloatingGlass):
+    """Floating right-hand glass Inspector split cleanly into Page and Document tabs."""
 
     settingsChanged = Signal(object)  # DetectionSettings
     doubleSidedChanged = Signal(bool)
     highlightPixelsToggled = Signal(bool)
-    overrideRequested = Signal(int, object)  # page_index, True | False | None
+    overrideRequested = Signal(int, object)  # (page_index, True | False | None)
+    stepPageRequested = Signal(int)  # -1 or +1
+    enlargeRequested = Signal()
+    widthResizeRequested = Signal(int)
 
-    def __init__(self, palette: GlassPalette, parent: QWidget | None = None) -> None:
-        super().__init__(palette, role="panel", radius=8, parent=parent)
-        self._palette = palette
+    def __init__(self, tokens: ThemeTokens, parent: QWidget | None = None) -> None:
+        super().__init__(tokens, role="inspector", radius=18, parent=parent)
+        self._tokens = tokens
         self._current_page_index: int | None = None
-        self._current_pixmap: QPixmap | None = None
-        self._updating_programmatically = False
+        self._updating = False
 
-        self.setMinimumWidth(374)
-        self.setMaximumWidth(416)
+        # Left-edge resize handle
+        self._grip = _ResizeGrip(self)
+        self._grip.widthRequested.connect(self.widthResizeRequested.emit)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
+        # Fixed top segmented tab bar (never scrolls out of view)
+        head = QWidget()
+        head_lay = QHBoxLayout(head)
+        head_lay.setContentsMargins(16, 12, 16, 8)
+        self._tabs = SegmentedControl(tokens, [("page", "Page"), ("doc", "Document")])
+        self._tabs.changed.connect(self._on_tab_changed)
+        head_lay.addWidget(self._tabs)
+        root.addWidget(head)
+
+        # Body stack: Page tab | Document tab
+        self._stack = QStackedWidget()
+        root.addWidget(self._stack, 1)
+
+        self._build_page_tab()
+        self._build_doc_tab()
+        self._apply_local_styles()
+
+    def _build_page_tab(self) -> None:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        outer.addWidget(scroll)
 
-        body = QWidget()
-        body.setMinimumWidth(0)
-        layout = QVBoxLayout(body)
-        layout.setContentsMargins(13, 10, 15, 12)
-        layout.setSpacing(7)
-        scroll.setWidget(body)
+        page_w = QWidget()
+        lay = QVBoxLayout(page_w)
+        lay.setContentsMargins(16, 4, 16, 16)
+        lay.setSpacing(11)
 
-        # ── 1. LIVE PAGE INSPECTOR ──────────────────────────────────────────
-        insp_hdr = QHBoxLayout()
-        insp_hdr.setSpacing(6)
-        self._lbl_insp_title = QLabel("PAGE INSPECTOR")
-        self._lbl_insp_title.setProperty("role", "sectionTitle")
-        insp_hdr.addWidget(self._lbl_insp_title)
-        insp_hdr.addStretch(1)
-        self._lbl_page_badge = QLabel("No page")
-        self._lbl_page_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        insp_hdr.addWidget(self._lbl_page_badge)
-        layout.addLayout(insp_hdr)
+        # Page title + plain-English status sentence
+        hdr_col = QVBoxLayout()
+        hdr_col.setSpacing(2)
+        self._lbl_page_title = QLabel("Page 1")
+        self._lbl_page_title.setProperty("role", "h2")
+        self._lbl_page_status = QLabel("Select a page to inspect.")
+        self._lbl_page_status.setProperty("role", "note")
+        self._lbl_page_status.setWordWrap(True)
+        hdr_col.addWidget(self._lbl_page_title)
+        hdr_col.addWidget(self._lbl_page_status)
+        lay.addLayout(hdr_col)
 
-        self._preview_frame = QFrame()
-        self._preview_frame.setMinimumHeight(154)
-        self._preview_frame.setMaximumHeight(178)
-        pf_lay = QVBoxLayout(self._preview_frame)
-        pf_lay.setContentsMargins(6, 6, 6, 6)
-        self._lbl_preview = QLabel("Click any page thumbnail\nto inspect detected color pixels")
-        self._lbl_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._lbl_preview.setProperty("role", "secondary")
-        pf_lay.addWidget(self._lbl_preview)
-        layout.addWidget(self._preview_frame)
+        # LARGE page preview (fills inspector width & remaining height)
+        self._preview = _LargePreviewLabel()
+        self._preview.doubleClicked.connect(self.enlargeRequested.emit)
+        lay.addWidget(self._preview, 1)
 
-        # Color-Pixel Heatmap Toggle + Page Metrics
-        self._chk_highlight = GlassCheckBox("Highlight detected color pixels", palette)
-        self._chk_highlight.setToolTip(
-            "Dims grayscale areas and highlights pixels exceeding your current thresholds in crimson"
+        # Highlight color switch right below preview
+        hl_row = QHBoxLayout()
+        hl_lbl = QLabel("Highlight color")
+        self._sw_highlight = ToggleSwitch(self._tokens)
+        self._sw_highlight.toggled.connect(self.highlightPixelsToggled.emit)
+        hl_row.addWidget(hl_lbl)
+        hl_row.addStretch(1)
+        hl_row.addWidget(self._sw_highlight)
+        lay.addLayout(hl_row)
+
+        # Stepper + Enlarge row
+        nav_row = QHBoxLayout()
+        nav_row.setSpacing(8)
+        self._btn_prev = QPushButton("‹")
+        self._btn_prev.setProperty("variant", "quiet")
+        self._btn_prev.setToolTip("Previous page")
+        self._btn_prev.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_prev.clicked.connect(lambda: self.stepPageRequested.emit(-1))
+
+        self._btn_enlarge = QPushButton("Enlarge")
+        self._btn_enlarge.setProperty("variant", "quiet")
+        self._btn_enlarge.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_enlarge.clicked.connect(self.enlargeRequested.emit)
+
+        self._btn_next = QPushButton("›")
+        self._btn_next.setProperty("variant", "quiet")
+        self._btn_next.setToolTip("Next page")
+        self._btn_next.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_next.clicked.connect(lambda: self.stepPageRequested.emit(1))
+
+        nav_row.addWidget(self._btn_prev)
+        nav_row.addStretch(1)
+        nav_row.addWidget(self._btn_enlarge)
+        nav_row.addStretch(1)
+        nav_row.addWidget(self._btn_next)
+        lay.addLayout(nav_row)
+
+        # Unified "Print this page as" segmented override (Auto | Color | B&W)
+        ov_col = QVBoxLayout()
+        ov_col.setSpacing(6)
+        ov_lbl = QLabel("Print this page as")
+        ov_lbl.setProperty("role", "h3")
+        self._seg_override = SegmentedControl(
+            self._tokens,
+            [("auto", "Auto"), ("color", "Color"), ("bw", "B&&W")],
         )
-        self._chk_highlight.toggled.connect(self.highlightPixelsToggled.emit)
-        layout.addWidget(self._chk_highlight)
+        self._seg_override.changed.connect(self._on_override_changed)
+        ov_col.addWidget(ov_lbl)
+        ov_col.addWidget(self._seg_override)
+        lay.addLayout(ov_col)
 
-        self._lbl_metrics = QLabel("Color area: —   •   Peak chroma: —")
-        self._lbl_metrics.setProperty("role", "subtle")
-        self._lbl_metrics.setWordWrap(True)
-        layout.addWidget(self._lbl_metrics)
+        # Collapsed "Advanced details" disclosure (chroma/area diagnostics out of the way)
+        self._btn_diag = QPushButton("Advanced details")
+        self._btn_diag.setProperty("variant", "disclose")
+        self._btn_diag.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_diag.clicked.connect(self._toggle_diag)
+        lay.addWidget(self._btn_diag)
 
-        # Quick Manual Override Row (Color / B&W / Auto)
-        ov_row = QHBoxLayout()
-        ov_row.setSpacing(5)
-        self._btn_force_color = QPushButton("Force Color")
-        self._btn_force_bw = QPushButton("Force B&&W")
-        self._btn_force_auto = QPushButton("Auto")
-        for b in (self._btn_force_color, self._btn_force_bw, self._btn_force_auto):
-            b.setProperty("variant", "tab")
-            b.setEnabled(False)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            ov_row.addWidget(b, 1)
-        self._btn_force_color.clicked.connect(lambda: self._emit_override(True))
-        self._btn_force_bw.clicked.connect(lambda: self._emit_override(False))
-        self._btn_force_auto.clicked.connect(lambda: self._emit_override(None))
-        layout.addLayout(ov_row)
+        self._lbl_diag = QLabel("")
+        self._lbl_diag.setProperty("role", "note")
+        self._lbl_diag.setWordWrap(True)
+        self._lbl_diag.setVisible(False)
+        lay.addWidget(self._lbl_diag)
 
-        layout.addWidget(self._make_divider())
+        scroll.setWidget(page_w)
+        self._stack.addWidget(scroll)
 
-        # ── 2. PRINT LAYOUT (2-SIDED DUPLEX) ────────────────────────────────
-        self._chk_duplex = GlassCheckBox("2-Sided Printing Mode (Duplex)", palette)
-        self._chk_duplex.setChecked(True)
-        self._chk_duplex.toggled.connect(self.doubleSidedChanged.emit)
-        layout.addWidget(self._chk_duplex)
+    def _build_doc_tab(self) -> None:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
-        lbl_duplex_help = QLabel(
-            "Keeps the front and back of the same physical sheet together in the Color batch."
+        doc_w = QWidget()
+        lay = QVBoxLayout(doc_w)
+        lay.setContentsMargins(16, 4, 16, 16)
+        lay.setSpacing(11)
+
+        # Printing section
+        lbl_print = QLabel("Printing")
+        lbl_print.setProperty("role", "h2")
+        lay.addWidget(lbl_print)
+
+        dup_row = QHBoxLayout()
+        dup_lbl = QLabel("Two-sided printing")
+        self._sw_duplex = ToggleSwitch(self._tokens)
+        self._sw_duplex.setChecked(True)
+        self._sw_duplex.toggled.connect(self.doubleSidedChanged.emit)
+        dup_row.addWidget(dup_lbl)
+        dup_row.addStretch(1)
+        dup_row.addWidget(self._sw_duplex)
+        lay.addLayout(dup_row)
+
+        dup_note = QLabel(
+            "Keeps both sides of a sheet in the same file. "
+            "If one side has color, both go in the color file."
         )
-        lbl_duplex_help.setProperty("role", "subtle")
-        lbl_duplex_help.setWordWrap(True)
-        layout.addWidget(lbl_duplex_help)
+        dup_note.setProperty("role", "note")
+        dup_note.setWordWrap(True)
+        lay.addWidget(dup_note)
 
-        layout.addWidget(self._make_divider())
+        self._doc_divider = QFrame()
+        self._doc_divider.setFrameShape(QFrame.Shape.HLine)
+        self._doc_divider.setFixedHeight(1)
+        lay.addWidget(self._doc_divider)
 
-        # ── 3. SENSITIVITY PRESETS ──────────────────────────────────────────
-        sens_hdr = QHBoxLayout()
-        lbl_sens = QLabel("COLOR DETECTION SENSITIVITY")
-        lbl_sens.setProperty("role", "sectionTitle")
-        sens_hdr.addWidget(lbl_sens)
-        sens_hdr.addStretch(1)
-
+        # Color Detection section
+        det_row = QHBoxLayout()
+        lbl_det = QLabel("Color Detection")
+        lbl_det.setProperty("role", "h2")
         self._btn_reset = QPushButton("Reset")
-        self._btn_reset.setProperty("variant", "icon")
-        self._btn_reset.setToolTip("Reset thresholds to Balanced defaults")
+        self._btn_reset.setProperty("variant", "link")
         self._btn_reset.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_reset.setVisible(False)
         self._btn_reset.clicked.connect(self.reset_defaults)
-        sens_hdr.addWidget(self._btn_reset)
-        layout.addLayout(sens_hdr)
+        det_row.addWidget(lbl_det)
+        det_row.addStretch(1)
+        det_row.addWidget(self._btn_reset)
+        lay.addLayout(det_row)
 
-        preset_items = [(p.key, p.label, p.short_desc) for p in PRESETS] + [
-            ("custom", "Custom", "Modified fine-tune threshold values")
-        ]
-        self._preset_bar = SegmentedPresetBar(palette, preset_items)
-        self._preset_bar.presetSelected.connect(self._on_preset_selected)
-        layout.addWidget(self._preset_bar)
+        self._seg_presets = SegmentedControl(
+            self._tokens,
+            [("low", "Low"), ("balanced", "Balanced"), ("high", "High")],
+        )
+        self._seg_presets.set_active("balanced")
+        self._seg_presets.changed.connect(self._on_preset_selected)
+        lay.addWidget(self._seg_presets)
 
-        self._lbl_preset_desc = QLabel(PRESET_BY_KEY["balanced"].short_desc)
-        self._lbl_preset_desc.setProperty("role", "subtle")
-        self._lbl_preset_desc.setWordWrap(True)
-        layout.addWidget(self._lbl_preset_desc)
+        self._lbl_preset_note = QLabel(PRESET_BY_KEY["balanced"].short_desc)
+        self._lbl_preset_note.setProperty("role", "note")
+        self._lbl_preset_note.setWordWrap(True)
+        lay.addWidget(self._lbl_preset_note)
 
-        # ── 4. STEPPED FINE-TUNE PARAMETERS (ALWAYS CLEAR & TACTILE) ────────
-        self._btn_toggle_tune = QPushButton("Hide Fine-Tune Parameters")
-        self._btn_toggle_tune.setProperty("variant", "tab")
-        self._btn_toggle_tune.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_toggle_tune.clicked.connect(self._toggle_tune_drawer)
-        layout.addWidget(self._btn_toggle_tune)
+        self._lbl_result = QLabel("")
+        self._lbl_result.setStyleSheet("font-weight: 600;")
+        lay.addWidget(self._lbl_result)
 
-        self._tune_container = QWidget()
-        tune_lay = QVBoxLayout(self._tune_container)
-        tune_lay.setContentsMargins(2, 2, 2, 2)
-        tune_lay.setSpacing(6)
+        # Collapsed "Advanced" disclosure with 3 clean sliders
+        self._btn_adv = QPushButton("Advanced")
+        self._btn_adv.setProperty("variant", "disclose")
+        self._btn_adv.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_adv.clicked.connect(self._toggle_adv)
+        lay.addWidget(self._btn_adv)
+
+        self._adv_box = QWidget()
+        adv_lay = QVBoxLayout(self._adv_box)
+        adv_lay.setContentsMargins(0, 2, 0, 0)
+        adv_lay.setSpacing(10)
 
         defaults = PRESET_BY_KEY["balanced"].settings
-
-        self._slider_sat = SteppedParameterSlider(
-            palette,
-            title="Color Vividness (Saturation)",
-            helper_text="Lower catches pale highlights & tints; higher requires vivid colors.",
-            steps=SATURATION_STEPS,
-            default_value=defaults.saturation_threshold,
-            value_formatter=_fmt_sat,
-            level_formatter=_lvl_sat,
-            anchor_indices=(0, 2, 4, 7, 11),
+        self._sl_area = CleanSliderRow(
+            title="Minimum color area",
+            note="Higher ignores small color details.",
+            minimum=1,
+            maximum=150,
+            value=int(round(defaults.color_fraction_threshold * 10000)),
+            formatter=lambda v: f"{v / 100.0:.2f}%",
         )
-        self._slider_sat.valueChanged.connect(self._on_slider_changed)
-        tune_lay.addWidget(self._slider_sat)
+        self._sl_area.valueChanged.connect(self._on_slider_changed)
+        adv_lay.addWidget(self._sl_area)
 
-        self._slider_chroma = SteppedParameterSlider(
-            palette,
-            title="Noise Floor (Min RGB Chroma)",
-            helper_text="Ignores near-black JPEG text fringes and warm off-white paper scans.",
-            steps=CHROMA_STEPS,
-            default_value=defaults.min_chroma,
-            value_formatter=_fmt_chroma,
-            level_formatter=_lvl_chroma,
-            anchor_indices=(0, 3, 7, 11),
+        self._sl_sat = CleanSliderRow(
+            title="Minimum saturation",
+            note="Higher ignores pale colors.",
+            minimum=6,
+            maximum=80,
+            value=int(round(defaults.saturation_threshold * 100)),
+            formatter=lambda v: f"{v}%",
         )
-        self._slider_chroma.valueChanged.connect(self._on_slider_changed)
-        tune_lay.addWidget(self._slider_chroma)
+        self._sl_sat.valueChanged.connect(self._on_slider_changed)
+        adv_lay.addWidget(self._sl_sat)
 
-        self._slider_frac = SteppedParameterSlider(
-            palette,
-            title="Minimum Color Area (% of Page)",
-            helper_text="Lower catches tiny blue hyperlinks; higher skips small corner logos.",
-            steps=FRACTION_STEPS,
-            default_value=defaults.color_fraction_threshold,
-            value_formatter=_fmt_frac,
-            level_formatter=_lvl_frac,
-            anchor_indices=(0, 4, 7, 11),
+        self._sl_faint = CleanSliderRow(
+            title="Ignore faint color",
+            note="Higher ignores scan noise and text fringes.",
+            minimum=8,
+            maximum=68,
+            value=defaults.min_chroma,
+            formatter=lambda v: str(v),
         )
-        self._slider_frac.valueChanged.connect(self._on_slider_changed)
-        tune_lay.addWidget(self._slider_frac)
+        self._sl_faint.valueChanged.connect(self._on_slider_changed)
+        adv_lay.addWidget(self._sl_faint)
 
-        layout.addWidget(self._tune_container)
-        layout.addStretch(1)
+        self._adv_box.setVisible(False)
+        lay.addWidget(self._adv_box)
+        lay.addStretch(1)
 
-        self._apply_local_styles()
+        scroll.setWidget(doc_w)
+        self._stack.addWidget(scroll)
 
-    def _make_divider(self) -> QFrame:
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        line.setFixedHeight(1)
-        line.setProperty("isDivider", True)
-        return line
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._grip.setGeometry(0, 18, 8, max(20, self.height() - 36))
+        self._grip.raise_()
 
     def _apply_local_styles(self) -> None:
-        p = self._palette
-        frame_bg = "rgba(0, 0, 0, 0.05)" if p.mode == "light" else "rgba(0, 0, 0, 0.36)"
-        self._preview_frame.setStyleSheet(
-            f"QFrame {{ background-color: {frame_bg};"
-            f"border: 1px solid {p.divider}; border-radius: 6px; }}"
+        t = self._tokens
+        self._doc_divider.setStyleSheet(f"background-color: {t.line}; border: none;")
+        self._update_disclosure_icons()
+
+    def _update_disclosure_icons(self) -> None:
+        c = self._tokens.text2
+        self._btn_diag.setIcon(
+            make_glyph_icon("chev_down" if self._lbl_diag.isVisible() else "chev_right", c, 15)
         )
-        self._btn_reset.setIcon(make_glyph_icon("reset", p.ink_primary, 15))
-        for div in self.findChildren(QFrame):
-            if div.property("isDivider"):
-                div.setStyleSheet(f"background-color: {p.divider}; border: none;")
-        self._style_page_badge(None)
-
-    def _style_page_badge(self, cls: PageClassification | None) -> None:
-        p = self._palette
-        if cls is None:
-            self._lbl_page_badge.setText("No page")
-            self._lbl_page_badge.setStyleSheet(
-                f"background-color: {p.track_bg}; color: {p.ink_subtle};"
-                f"border: 1px solid {p.divider};"
-                "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700;"
-            )
-            return
-
-        kind = cls.badge_kind
-        if kind in ("color", "manual_color"):
-            bg, fg = p.badge_color_bg, p.badge_color_fg
-            label = f"Page {cls.page_index + 1} · COLOR"
-        elif kind == "paired":
-            bg, fg = p.badge_paired_bg, p.badge_paired_fg
-            label = f"Page {cls.page_index + 1} · PAIRED"
-        else:
-            bg, fg = p.badge_bw_bg, p.badge_bw_fg
-            label = f"Page {cls.page_index + 1} · B&W"
-
-        self._lbl_page_badge.setText(label)
-        self._lbl_page_badge.setStyleSheet(
-            f"background-color: {bg}; color: {fg};"
-            f"border: 1px solid {p.divider};"
-            "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700;"
+        self._btn_adv.setIcon(
+            make_glyph_icon("chev_down" if self._adv_box.isVisible() else "chev_right", c, 15)
         )
 
-    def set_palette_tokens(self, palette: GlassPalette) -> None:
-        super().set_palette_tokens(palette)
-        self._palette = palette
-        self._chk_highlight.set_palette_tokens(palette)
-        self._chk_duplex.set_palette_tokens(palette)
-        self._preset_bar.set_palette_tokens(palette)
-        self._slider_sat.set_palette_tokens(palette)
-        self._slider_chroma.set_palette_tokens(palette)
-        self._slider_frac.set_palette_tokens(palette)
+    def set_tokens(self, tokens: ThemeTokens) -> None:
+        super().set_tokens(tokens)
+        self._tokens = tokens
+        self._tabs.set_tokens(tokens)
+        self._seg_override.set_tokens(tokens)
+        self._seg_presets.set_tokens(tokens)
+        self._sw_highlight.set_tokens(tokens)
+        self._sw_duplex.set_tokens(tokens)
         self._apply_local_styles()
+
+    def show_tab(self, tab_key: str) -> None:
+        self._tabs.set_active(tab_key)
+        self._stack.setCurrentIndex(0 if tab_key == "page" else 1)
 
     @property
     def current_settings(self) -> DetectionSettings:
         return DetectionSettings(
-            saturation_threshold=float(self._slider_sat.value),
-            min_chroma=int(self._slider_chroma.value),
-            color_fraction_threshold=float(self._slider_frac.value),
+            saturation_threshold=round(self._sl_sat.value / 100.0, 2),
+            min_chroma=int(self._sl_faint.value),
+            color_fraction_threshold=round(self._sl_area.value / 10000.0, 5),
         )
 
     @property
     def highlight_enabled(self) -> bool:
-        return self._chk_highlight.isChecked()
+        return self._sw_highlight.isChecked()
 
     @property
     def is_double_sided(self) -> bool:
-        return self._chk_duplex.isChecked()
+        return self._sw_duplex.isChecked()
 
-    def set_settings(self, settings: DetectionSettings, emit: bool = False) -> None:
-        self._updating_programmatically = True
+    def set_settings(self, settings: DetectionSettings, *, emit: bool = False) -> None:
+        self._updating = True
         try:
-            self._slider_sat.set_value(settings.saturation_threshold, emit=False)
-            self._slider_chroma.set_value(settings.min_chroma, emit=False)
-            self._slider_frac.set_value(settings.color_fraction_threshold, emit=False)
-            key = match_preset_key(self.current_settings)
-            self._preset_bar.set_active(key)
-            if key in PRESET_BY_KEY:
-                self._lbl_preset_desc.setText(PRESET_BY_KEY[key].short_desc)
-            else:
-                self._lbl_preset_desc.setText(
-                    "Custom threshold combination (all pages update instantaneously)."
-                )
+            self._sl_area.set_value(int(round(settings.color_fraction_threshold * 10000)))
+            self._sl_sat.set_value(int(round(settings.saturation_threshold * 100)))
+            self._sl_faint.set_value(int(settings.min_chroma))
+            self._sync_preset_ui(match_preset_key(self.current_settings))
         finally:
-            self._updating_programmatically = False
+            self._updating = False
         if emit:
             self.settingsChanged.emit(self.current_settings)
+
+    def _sync_preset_ui(self, key: str) -> None:
+        items = [("low", "Low"), ("balanced", "Balanced"), ("high", "High")]
+        if key == "custom":
+            items.append(("custom", "Custom"))
+        self._seg_presets.set_items(items, active_key=key)
+        self._lbl_preset_note.setText(
+            PRESET_BY_KEY[key].short_desc if key in PRESET_BY_KEY else "Uses your advanced values."
+        )
+        self._btn_reset.setVisible(key != "balanced")
 
     def reset_defaults(self) -> None:
         self.set_settings(PRESET_BY_KEY["balanced"].settings, emit=True)
 
-    def set_selected_page(self, cls: PageClassification | None) -> None:
-        self._current_page_index = cls.page_index if cls is not None else None
-        self._style_page_badge(cls)
-
-        has_page = cls is not None
-        for b in (self._btn_force_color, self._btn_force_bw, self._btn_force_auto):
-            b.setEnabled(has_page)
-
-        if cls is None:
-            self._current_pixmap = None
-            self._lbl_preview.setPixmap(QPixmap())
-            self._lbl_preview.setText("Click any page thumbnail\nto inspect detected color pixels")
-            self._lbl_metrics.setText("Color area: —   •   Peak chroma: —")
-            return
-
-        reason = "Auto Color" if cls.raw_is_color else "Auto B&W"
-        if cls.override is True:
-            reason = "Manual Override → Color"
-        elif cls.override is False:
-            reason = "Manual Override → B&W"
-        elif cls.paired_with is not None and not cls.raw_is_color:
-            reason = f"Duplex-paired with Page {cls.paired_with + 1}"
-
-        self._lbl_metrics.setText(
-            f"Color area: {cls.color_fraction * 100:.2f}%   •   "
-            f"Peak chroma: {cls.peak_chroma}/255\n{reason}"
+    def update_summary(self, summary: ClassificationSummary) -> None:
+        self._lbl_result.setText(
+            f"Result: {len(summary.color_pages)} color pages, {len(summary.bw_pages)} B&W pages"
         )
 
-        # Highlight active override button
-        for btn, is_active in (
-            (self._btn_force_color, cls.override is True),
-            (self._btn_force_bw, cls.override is False),
-            (self._btn_force_auto, cls.override is None),
-        ):
-            btn.setProperty("active", "true" if is_active else "false")
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
+    def set_selected_page(self, cls: PageClassification | None) -> None:
+        self._current_page_index = cls.page_index if cls is not None else None
+        if cls is None:
+            self._lbl_page_title.setText("No page")
+            self._lbl_page_status.setText("Select a page to inspect.")
+            self._preview.set_preview_pixmap(None)
+            self._lbl_diag.setText("")
+            return
+
+        self._lbl_page_title.setText(f"Page {cls.page_index + 1}")
+        self._lbl_page_status.setText(
+            format_page_status(cls, self.current_settings.color_fraction_threshold)
+        )
+        ov_key = "auto" if cls.override is None else ("color" if cls.override else "bw")
+        self._seg_override.set_active(ov_key)
+        self._lbl_diag.setText(
+            f"Color area: {cls.color_fraction * 100:.2f}%. Peak chroma: {cls.peak_chroma} of 255."
+        )
 
     def set_preview_png(self, png_bytes: bytes) -> None:
         pix = QPixmap()
         if pix.loadFromData(png_bytes, "PNG"):
-            self._current_pixmap = pix
-            self._refresh_preview_pixmap()
+            self._preview.set_preview_pixmap(pix)
 
-    def _refresh_preview_pixmap(self) -> None:
-        if self._current_pixmap is None or self._current_pixmap.isNull():
+    def _on_tab_changed(self, key: str) -> None:
+        self._stack.setCurrentIndex(0 if key == "page" else 1)
+
+    def _on_override_changed(self, key: str) -> None:
+        if self._current_page_index is None:
             return
-        target_w = max(160, self._preview_frame.width() - 14)
-        target_h = max(130, self._preview_frame.height() - 14)
-        scaled = self._current_pixmap.scaled(
-            target_w,
-            target_h,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self._lbl_preview.setText("")
-        self._lbl_preview.setPixmap(scaled)
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._refresh_preview_pixmap()
-
-    def _toggle_tune_drawer(self) -> None:
-        visible = not self._tune_container.isVisible()
-        self._tune_container.setVisible(visible)
-        self._btn_toggle_tune.setText(
-            "Hide Fine-Tune Parameters" if visible else "Show Fine-Tune Parameters"
-        )
+        val: bool | None = None if key == "auto" else (key == "color")
+        self.overrideRequested.emit(self._current_page_index, val)
 
     def _on_preset_selected(self, key: str) -> None:
         if key in PRESET_BY_KEY:
             self.set_settings(PRESET_BY_KEY[key].settings, emit=True)
 
-    def _on_slider_changed(self, _val) -> None:
-        if self._updating_programmatically:
+    def _on_slider_changed(self, _v: int) -> None:
+        if self._updating:
             return
         cur = self.current_settings
-        key = match_preset_key(cur)
-        self._preset_bar.set_active(key)
-        if key in PRESET_BY_KEY:
-            self._lbl_preset_desc.setText(PRESET_BY_KEY[key].short_desc)
-        else:
-            self._lbl_preset_desc.setText(
-                "Custom threshold combination (all pages update instantaneously)."
-            )
+        self._sync_preset_ui(match_preset_key(cur))
         self.settingsChanged.emit(cur)
 
-    def _emit_override(self, value: bool | None) -> None:
-        if self._current_page_index is not None:
-            self.overrideRequested.emit(self._current_page_index, value)
+    def _toggle_diag(self) -> None:
+        self._lbl_diag.setVisible(not self._lbl_diag.isVisible())
+        self._update_disclosure_icons()
+
+    def _toggle_adv(self) -> None:
+        self._adv_box.setVisible(not self._adv_box.isVisible())
+        self._update_disclosure_icons()

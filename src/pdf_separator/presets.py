@@ -1,4 +1,4 @@
-"""Calibrated detection presets and discrete stepped parameter definitions."""
+"""Calibrated detection presets and parameter definitions."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from dataclasses import dataclass
 class DetectionSettings:
     """Calibrated thresholds for deciding whether a page contains meaningful color."""
 
-    saturation_threshold: float = 0.24  # 0.06 .. 0.80 (step 0.02, matches 50-bin histogram)
-    min_chroma: int = 20  # 8 .. 64 out of 255 (multiple of 4, matches 64-bin histogram)
-    color_fraction_threshold: float = 0.0010  # 0.0001 (0.01%) .. 0.0200 (2.00%)
+    saturation_threshold: float = 0.24  # 0.06 .. 0.80 (aligned with 50-bin histogram)
+    min_chroma: int = 20  # 8 .. 68 out of 255 (aligned with 64-bin histogram)
+    color_fraction_threshold: float = 0.0010  # 0.0001 (0.01%) .. 0.0150 (1.50%)
 
 
 @dataclass(frozen=True)
@@ -26,19 +26,19 @@ class SensitivityPreset:
 
 PRESETS: tuple[SensitivityPreset, ...] = (
     SensitivityPreset(
-        key="high",
-        label="High",
-        short_desc="Catches thin hyperlinks, stamps & subtle highlights",
+        key="low",
+        label="Low",
+        short_desc="Finds fewer pages. Ignores small color details and pale tints.",
         settings=DetectionSettings(
-            saturation_threshold=0.14,
-            min_chroma=12,
-            color_fraction_threshold=0.0003,
+            saturation_threshold=0.44,
+            min_chroma=36,
+            color_fraction_threshold=0.0035,
         ),
     ),
     SensitivityPreset(
         key="balanced",
         label="Balanced",
-        short_desc="Accurate default for charts, photos & colored headers",
+        short_desc="Good for charts, photos, and colored headings.",
         settings=DetectionSettings(
             saturation_threshold=0.24,
             min_chroma=20,
@@ -46,21 +46,22 @@ PRESETS: tuple[SensitivityPreset, ...] = (
         ),
     ),
     SensitivityPreset(
-        key="strict",
-        label="Strict",
-        short_desc="Ignores soft pastels, cream paper & small corner logos",
+        key="high",
+        label="High",
+        short_desc="Finds more pages, including small links and pale tints.",
         settings=DetectionSettings(
-            saturation_threshold=0.44,
-            min_chroma=36,
-            color_fraction_threshold=0.0035,
+            saturation_threshold=0.14,
+            min_chroma=12,
+            color_fraction_threshold=0.0001,
         ),
     ),
 )
 
 PRESET_BY_KEY: dict[str, SensitivityPreset] = {p.key: p for p in PRESETS}
+# Backwards-compatible CLI alias ("strict" -> "low")
+PRESET_ALIASES: dict[str, str] = {"strict": "low"}
 
 
-# Discrete, human-meaningful step ladders aligned with the engine's exact 2D histogram bins.
 SATURATION_STEPS: tuple[float, ...] = (
     0.06,
     0.10,
@@ -107,8 +108,13 @@ FRACTION_STEPS: tuple[float, ...] = (
 )
 
 
+def resolve_preset(key: str) -> SensitivityPreset:
+    canonical = PRESET_ALIASES.get(key.lower(), key.lower())
+    return PRESET_BY_KEY[canonical]
+
+
 def match_preset_key(settings: DetectionSettings) -> str:
-    """Return matching preset key ('high', 'balanced', 'strict') or 'custom'."""
+    """Return matching preset key ('low', 'balanced', 'high') or 'custom'."""
     for preset in PRESETS:
         s = preset.settings
         if (

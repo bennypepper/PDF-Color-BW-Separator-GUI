@@ -1,4 +1,4 @@
-"""Main Desktop Liquid Glass Workbench window for PDF Color & B&W Separator."""
+"""Redesigned Desktop Liquid Glass Main Window matching pdf-separator-redesign.html."""
 
 from __future__ import annotations
 
@@ -6,12 +6,21 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QDragEnterEvent, QDropEvent
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import (
+    QDesktopServices,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDropEvent,
+    QFontMetrics,
+    QKeySequence,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -20,6 +29,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -31,23 +41,27 @@ from pdf_separator.engine import (
     ClassificationSummary,
     ExportResult,
     classify_pages,
+    render_page_preview,
 )
-from pdf_separator.gui.controls import GlassCheckBox
-from pdf_separator.gui.glass import AuroraCanvas, GlassPanel, ScrollEdgeFade
+from pdf_separator.gui.controls import SegmentedControl
+from pdf_separator.gui.dialogs import (
+    AboutDialog,
+    ExportDialog,
+    GlassPopover,
+    LargePreviewDialog,
+    SettingsDialog,
+)
+from pdf_separator.gui.glass import FloatingGlass, TopScrollFade
 from pdf_separator.gui.icons import create_app_icon, create_app_icon_pixmap, make_glyph_icon
 from pdf_separator.gui.inspector import InspectorPanel
-from pdf_separator.gui.page_grid import PageGridModel, PageGridView
-from pdf_separator.gui.theme import build_stylesheet, get_palette
-from pdf_separator.gui.win_backdrop import (
-    apply_native_acrylic_backdrop,
-    is_win11_acrylic_supported,
-)
+from pdf_separator.gui.page_grid import PageGridArea
+from pdf_separator.gui.theme import ThemeTokens, build_stylesheet, get_tokens
+from pdf_separator.gui.win_backdrop import apply_native_window_theme
 from pdf_separator.gui.workers import AnalyzeRunner, ExportRunner, PreviewRunner
 from pdf_separator.presets import DetectionSettings
 
 
 def _find_sample_pdf() -> Path | None:
-    """Locate bundled example.pdf from source checkout or PyInstaller bundle."""
     candidates = [
         Path.cwd() / "example.pdf",
         Path(__file__).resolve().parents[3] / "example.pdf",
@@ -61,111 +75,35 @@ def _find_sample_pdf() -> Path | None:
     return None
 
 
-class AboutGlassDialog(QDialog):
-    """Frosted Liquid Glass About dialog with attribution and keyboard shortcuts."""
-
-    def __init__(
-        self,
-        theme_mode: str,
-        parent: QWidget | None = None,
-        *,
-        solid: bool = False,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(f"About {__app_name__}")
-        self.setFixedSize(470, 390)
-        palette = get_palette(theme_mode, solid=solid)
-        self._theme_mode = theme_mode
-        self._solid = solid
-        self._use_acrylic = is_win11_acrylic_supported() and not solid
-        if self._use_acrylic:
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-
-        self._canvas = AuroraCanvas(palette, native_acrylic=self._use_acrylic)
-        root.addWidget(self._canvas)
-
-        c_lay = QVBoxLayout(self._canvas)
-        c_lay.setContentsMargins(16, 16, 16, 16)
-
-        panel = GlassPanel(palette, role="panel", radius=8)
-        c_lay.addWidget(panel)
-
-        p_lay = QVBoxLayout(panel)
-        p_lay.setContentsMargins(20, 18, 20, 18)
-        p_lay.setSpacing(10)
-
-        hdr = QHBoxLayout()
-        hdr.setSpacing(12)
-        icon_lbl = QLabel()
-        icon_lbl.setPixmap(create_app_icon_pixmap(48))
-        hdr.addWidget(icon_lbl)
-
-        title_col = QVBoxLayout()
-        title_col.setSpacing(2)
-        t1 = QLabel(__app_name__)
-        t1.setProperty("role", "title")
-        t2 = QLabel(f"Version {__version__}  •  Desktop Liquid Glass Edition")
-        t2.setProperty("role", "secondary")
-        title_col.addWidget(t1)
-        title_col.addWidget(t2)
-        hdr.addLayout(title_col, 1)
-        p_lay.addLayout(hdr)
-
-        body = QLabel(
-            "Developed by Benny Pepper.\n\n"
-            "Inspects every PDF page across CPU cores, caches exact chroma/saturation "
-            "telemetry for instant (<5ms) threshold tuning, highlights exact color pixels, "
-            "supports per-page overrides, duplex sheet pairing, and true grayscale B&W export.\n\n"
-            "Keyboard Shortcuts:\n"
-            "  • Space / Double-Click: Toggle selected page between Color and B&W\n"
-            "  • Right-Click: Force Color, Force B&W, or Reset Overrides\n"
-            "  • Drag & Drop: Drop any PDF anywhere on the window\n\n"
-            "Inspired by RicePasteM/Color-BW-Separator-for-PDF (MIT License)."
-        )
-        body.setWordWrap(True)
-        body.setProperty("role", "secondary")
-        p_lay.addWidget(body, 1)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        btn_ok = QPushButton("Close")
-        btn_ok.setProperty("variant", "primary")
-        btn_ok.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn_ok.clicked.connect(self.accept)
-        btn_row.addWidget(btn_ok)
-        p_lay.addLayout(btn_row)
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        active = apply_native_acrylic_backdrop(
-            int(self.winId()),
-            enabled=self._use_acrylic,
-            dark=(self._theme_mode == "dark"),
-        )
-        self._canvas.set_native_acrylic(active)
+def _detect_system_theme() -> str:
+    app = QApplication.instance()
+    if (
+        app is not None
+        and hasattr(app, "styleHints")
+        and app.styleHints().colorScheme() == Qt.ColorScheme.Dark
+    ):
+        return "dark"
+    return "light"
 
 
 class PDFSeparatorWindow(QMainWindow):
-    """Primary 2-pane Desktop Liquid Glass application window."""
+    """Apple-HIG-aligned Desktop Liquid Glass Workbench for PDF Color & B&W Separation."""
 
-    def __init__(self, initial_theme: str = "light") -> None:
+    def __init__(self, initial_theme: str = "system") -> None:
         super().__init__()
-        self._theme_mode = initial_theme if initial_theme in ("light", "dark") else "light"
-        self._solid_panels = False
-        self._native_acrylic = is_win11_acrylic_supported()
-        self._palette = get_palette(self._theme_mode, solid=self._solid_panels)
+        self._theme_pref = initial_theme if initial_theme in ("system", "light", "dark") else "system"
+        self._glass_tint: float = 0.76
+        self._solid_panels: bool = False
+        self._inspector_open: bool = True
+        self._inspector_width: int = 348
+        self._grayscale_default: bool = False
 
-        if self._native_acrylic:
-            # Allows Windows 11 DWM Acrylic blur to shine through the client area
-            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._tokens: ThemeTokens = self._resolve_tokens()
 
         self.setWindowTitle(__app_name__)
         self.setWindowIcon(create_app_icon())
-        self.resize(1200, 780)
-        self.setMinimumSize(940, 620)
+        self.resize(1260, 820)
+        self.setMinimumSize(880, 600)
         self.setAcceptDrops(True)
 
         # Document & Worker State
@@ -187,404 +125,521 @@ class PDFSeparatorWindow(QMainWindow):
 
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
-        self._toast_timer.timeout.connect(self._clear_toast)
+        self._toast_timer.timeout.connect(self._hide_toast)
+
+        self._settings_dlg: SettingsDialog | None = None
 
         self._build_ui()
-        self.apply_theme(self._theme_mode)
+        self._bind_shortcuts()
+        self._apply_tokens()
 
+    def _resolve_tokens(self) -> ThemeTokens:
+        eff = _detect_system_theme() if self._theme_pref == "system" else self._theme_pref
+        return get_tokens(eff, tint=self._glass_tint, solid=self._solid_panels)
+
+    # ── UI Construction ─────────────────────────────────────────────────────
     def _build_ui(self) -> None:
-        self._canvas = AuroraCanvas(self._palette, native_acrylic=self._native_acrylic)
-        self.setCentralWidget(self._canvas)
+        self._stage = QWidget()
+        self.setCentralWidget(self._stage)
+        stage_lay = QVBoxLayout(self._stage)
+        stage_lay.setContentsMargins(0, 0, 0, 0)
+        stage_lay.setSpacing(0)
 
-        root = QVBoxLayout(self._canvas)
-        root.setContentsMargins(14, 12, 14, 12)
-        root.setSpacing(10)
+        self._stack = QStackedWidget()
+        stage_lay.addWidget(self._stack)
 
-        # ── 1. TOP FLOATING GLASS CHROME (SINGLE COMPACT ROW) ───────────────
-        self._top_bar = GlassPanel(self._palette, role="chrome", radius=8)
-        top_lay = QHBoxLayout(self._top_bar)
-        top_lay.setContentsMargins(10, 7, 10, 7)
-        top_lay.setSpacing(8)
+        self._build_home_view()
+        self._build_work_view()
 
-        self._btn_home = QPushButton("Home")
-        self._btn_home.setToolTip("Return to Home / Dropzone")
-        self._btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_home.setVisible(False)
-        self._btn_home.clicked.connect(self.go_home)
-        top_lay.addWidget(self._btn_home)
+        # Floating Progress Capsule (overlays bottom center during scan/export)
+        self._prog_capsule = FloatingGlass(self._tokens, role="bar", pill=True, parent=self._stage)
+        pc_lay = QHBoxLayout(self._prog_capsule)
+        pc_lay.setContentsMargins(16, 8, 12, 8)
+        pc_lay.setSpacing(10)
+        self._lbl_prog = QLabel("Scanning PDF...")
+        self._lbl_prog.setProperty("role", "docMeta")
+        self._prog_bar = QProgressBar()
+        self._prog_bar.setFixedWidth(180)
+        self._prog_bar.setTextVisible(False)
+        self._btn_cancel = QPushButton("Cancel")
+        self._btn_cancel.setProperty("variant", "quiet")
+        self._btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_cancel.clicked.connect(self._cancel_active_task)
+        pc_lay.addWidget(self._lbl_prog)
+        pc_lay.addWidget(self._prog_bar)
+        pc_lay.addWidget(self._btn_cancel)
+        self._prog_capsule.setVisible(False)
+
+        # Floating Toast Pill (with optional "Open folder" action after export)
+        self._toast_box = QFrame(self._stage)
+        t_lay = QHBoxLayout(self._toast_box)
+        t_lay.setContentsMargins(16, 7, 12, 7)
+        t_lay.setSpacing(10)
+        self._lbl_toast = QLabel("")
+        self._lbl_toast.setStyleSheet("color: #FFFFFF; font-size: 13px; background: transparent;")
+        self._btn_toast_folder = QPushButton("Open folder")
+        self._btn_toast_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_toast_folder.setStyleSheet(
+            "QPushButton { background: rgba(255,255,255,0.16); color: #FFFFFF;"
+            "border: none; border-radius: 12px; padding: 2px 10px; min-height: 24px; font-weight: 600; }"
+            "QPushButton:hover { background: rgba(255,255,255,0.26); }"
+        )
+        self._btn_toast_folder.clicked.connect(self._open_last_export_folder)
+        self._btn_toast_folder.setVisible(False)
+        t_lay.addWidget(self._lbl_toast)
+        t_lay.addWidget(self._btn_toast_folder)
+        self._toast_box.setStyleSheet(
+            "QFrame { background-color: rgba(18, 20, 24, 0.94); border-radius: 19px; }"
+        )
+        self._toast_box.setVisible(False)
+
+        # Drag-and-Drop Overlay
+        self._drop_overlay = QLabel("Drop to open PDF", self._stage)
+        self._drop_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._drop_overlay.setVisible(False)
+        self._drop_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self._stage.installEventFilter(self)
+
+    def _build_home_view(self) -> None:
+        """Clean Home screen: zero stale document stats, zero export footer."""
+        self._home_page = QWidget()
+        self._home_page.setObjectName("homePage")
+        h_root = QVBoxLayout(self._home_page)
+        h_root.setContentsMargins(16, 12, 16, 24)
+
+        # Quiet top-right More menu button
+        top_r = QHBoxLayout()
+        top_r.addStretch(1)
+        self._btn_home_more = QPushButton()
+        self._btn_home_more.setProperty("variant", "icon")
+        self._btn_home_more.setToolTip("More options")
+        self._btn_home_more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_home_more.clicked.connect(lambda: self._open_more_popover(self._btn_home_more))
+        top_r.addWidget(self._btn_home_more)
+        h_root.addLayout(top_r)
+
+        h_root.addStretch(1)
+
+        center_box = QWidget()
+        center_box.setMaximumWidth(500)
+        c_lay = QVBoxLayout(center_box)
+        c_lay.setContentsMargins(0, 0, 0, 0)
+        c_lay.setSpacing(12)
+        c_lay.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         icon_lbl = QLabel()
-        icon_lbl.setPixmap(create_app_icon_pixmap(26))
-        top_lay.addWidget(icon_lbl)
+        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_lbl.setPixmap(create_app_icon_pixmap(74))
+        c_lay.addWidget(icon_lbl)
 
-        title_box = QVBoxLayout()
-        title_box.setSpacing(0)
-        self._lbl_app_title = QLabel(__app_name__)
-        self._lbl_app_title.setProperty("role", "title")
-        self._lbl_doc_meta = QLabel("Drop a PDF anywhere or click Open PDF")
-        self._lbl_doc_meta.setProperty("role", "subtle")
-        title_box.addWidget(self._lbl_app_title)
-        title_box.addWidget(self._lbl_doc_meta)
-        top_lay.addLayout(title_box)
+        h1 = QLabel("Separate color and B&W pages for printing")
+        h1.setProperty("role", "h1")
+        h1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        h1.setWordWrap(True)
+        c_lay.addWidget(h1)
 
-        top_lay.addStretch(1)
+        sub = QLabel("Drop a PDF anywhere in this window.")
+        sub.setProperty("role", "note")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        c_lay.addWidget(sub)
 
-        self._btn_open = QPushButton("Open PDF")
-        self._btn_open.setProperty("variant", "primary")
-        self._btn_open.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_open.clicked.connect(self.browse_pdf)
-        top_lay.addWidget(self._btn_open)
+        c_lay.addSpacing(4)
 
-        self._btn_glass_mode = QPushButton("Glass")
-        self._btn_glass_mode.setToolTip("Switch between Clear Liquid Glass and Solid Panels (reduced transparency)")
-        self._btn_glass_mode.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_glass_mode.clicked.connect(self.toggle_solid_panels)
-        top_lay.addWidget(self._btn_glass_mode)
+        self._btn_choose = QPushButton("Choose PDF…")
+        self._btn_choose.setProperty("variant", "heroPrimary")
+        self._btn_choose.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_choose.clicked.connect(self.browse_pdf)
+        c_lay.addWidget(self._btn_choose, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self._btn_theme = QPushButton("Dark")
-        self._btn_theme.setToolTip("Toggle Light / Dark Liquid Glass theme")
-        self._btn_theme.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_theme.clicked.connect(self.toggle_theme)
-        top_lay.addWidget(self._btn_theme)
-
-        self._btn_about = QPushButton("About")
-        self._btn_about.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_about.clicked.connect(self.show_about_dialog)
-        top_lay.addWidget(self._btn_about)
-
-        root.addWidget(self._top_bar)
-
-        # ── 2. MAIN STACK: LANDING DROPZONE vs. ACTIVE 2-PANE WORKBENCH ─────
-        self._stack = QStackedWidget()
-        root.addWidget(self._stack, 1)
-
-        # Page 0: Clean Dropzone Landing State
-        landing = QWidget()
-        l_lay = QVBoxLayout(landing)
-        l_lay.setContentsMargins(0, 0, 0, 0)
-        l_lay.addStretch(1)
-
-        self._drop_card = GlassPanel(self._palette, role="panel", radius=8)
-        self._drop_card.setFixedWidth(540)
-        dc_lay = QVBoxLayout(self._drop_card)
-        dc_lay.setContentsMargins(32, 32, 32, 30)
-        dc_lay.setSpacing(12)
-
-        hero_icon = QLabel()
-        hero_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_icon.setPixmap(create_app_icon_pixmap(64))
-        dc_lay.addWidget(hero_icon)
-
-        hero_title = QLabel("Drop a PDF to Separate Color & B&W Pages")
-        hero_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_title.setProperty("role", "heroTitle")
-        hero_title.setWordWrap(True)
-        dc_lay.addWidget(hero_title)
-
-        hero_sub = QLabel(
-            "Inspect page thumbnails visually, highlight detected color pixels, "
-            "override any page with one click, copy print ranges, or export split PDFs."
-        )
-        hero_sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hero_sub.setProperty("role", "secondary")
-        hero_sub.setWordWrap(True)
-        dc_lay.addWidget(hero_sub)
-
-        dc_btns = QHBoxLayout()
-        dc_btns.setSpacing(10)
-        dc_btns.addStretch(1)
-
-        self._btn_landing_open = QPushButton("Browse PDF File...")
-        self._btn_landing_open.setProperty("variant", "primary")
-        self._btn_landing_open.setMinimumHeight(38)
-        self._btn_landing_open.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_landing_open.clicked.connect(self.browse_pdf)
-        dc_btns.addWidget(self._btn_landing_open)
-
-        self._btn_sample = QPushButton("Try Sample PDF")
-        self._btn_sample.setMinimumHeight(36)
+        self._btn_sample = QPushButton("Try a sample PDF")
+        self._btn_sample.setProperty("variant", "link")
         self._btn_sample.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_sample.clicked.connect(self.open_sample_pdf)
         self._btn_sample.setVisible(_find_sample_pdf() is not None)
-        dc_btns.addWidget(self._btn_sample)
+        self._btn_sample.clicked.connect(self.open_sample_pdf)
+        c_lay.addWidget(self._btn_sample, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        self._btn_resume = QPushButton("Return to Document")
-        self._btn_resume.setMinimumHeight(36)
-        self._btn_resume.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_resume.setVisible(False)
-        self._btn_resume.clicked.connect(self.return_to_workbench)
-        dc_btns.addWidget(self._btn_resume)
+        # Full-width Recent File row (middle-truncated filename + crisp Resume action, ZERO clipping!)
+        self._recent_box = QWidget()
+        r_lay = QVBoxLayout(self._recent_box)
+        r_lay.setContentsMargins(0, 22, 0, 0)
+        r_lay.setSpacing(6)
 
-        dc_btns.addStretch(1)
-        dc_lay.addSpacing(6)
-        dc_lay.addLayout(dc_btns)
+        lbl_rec = QLabel("Recent")
+        lbl_rec.setProperty("role", "h3")
+        lbl_rec.setContentsMargins(4, 0, 0, 0)
+        r_lay.addWidget(lbl_rec)
 
-        h_center = QHBoxLayout()
-        h_center.addStretch(1)
-        h_center.addWidget(self._drop_card)
-        h_center.addStretch(1)
-        l_lay.addLayout(h_center)
-        l_lay.addStretch(1)
-        self._stack.addWidget(landing)
+        self._btn_recent = QPushButton()
+        self._btn_recent.setProperty("variant", "recent")
+        self._btn_recent.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_recent.clicked.connect(self.return_to_workbench)
+        rb_lay = QHBoxLayout(self._btn_recent)
+        rb_lay.setContentsMargins(12, 8, 14, 8)
+        rb_lay.setSpacing(10)
 
-        # Page 1: Active 2-Pane Workbench
-        workbench = QWidget()
-        wb_lay = QHBoxLayout(workbench)
-        wb_lay.setContentsMargins(0, 0, 0, 0)
-        wb_lay.setSpacing(10)
+        self._lbl_recent_ico = QLabel()
+        self._lbl_recent_ico.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._lbl_recent_name = QLabel("")
+        self._lbl_recent_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._lbl_recent_resume = QLabel("Resume")
+        self._lbl_recent_resume.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        rb_lay.addWidget(self._lbl_recent_ico)
+        rb_lay.addWidget(self._lbl_recent_name, 1)
+        rb_lay.addWidget(self._lbl_recent_resume)
+        r_lay.addWidget(self._btn_recent)
 
-        # Left Pane: Filter Strip + Virtualized Thumbnail Grid + Scroll Edge Fades
-        left_col = QVBoxLayout()
-        left_col.setSpacing(8)
+        self._recent_box.setVisible(False)
+        c_lay.addWidget(self._recent_box)
 
-        # Compact inline filter & copy-ranges strip (single crisp bar)
-        self._filter_bar = GlassPanel(self._palette, role="chrome", radius=8)
-        fb_lay = QHBoxLayout(self._filter_bar)
-        fb_lay.setContentsMargins(10, 6, 10, 6)
-        fb_lay.setSpacing(4)
+        mid_row = QHBoxLayout()
+        mid_row.addStretch(1)
+        mid_row.addWidget(center_box, 1)
+        mid_row.addStretch(1)
+        h_root.addLayout(mid_row)
+        h_root.addStretch(1)
 
-        self._filter_buttons: dict[str, QPushButton] = {}
-        for key, label in (
-            ("all", "All"),
-            ("color", "Color"),
-            ("bw", "B&&W"),
-            ("paired", "Paired"),
-            ("manual", "Manual"),
-        ):
-            btn = QPushButton(label)
-            btn.setProperty("variant", "tab")
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _c=False, k=key: self.set_filter_mode(k))
-            fb_lay.addWidget(btn)
-            self._filter_buttons[key] = btn
+        self._stack.addWidget(self._home_page)
 
-        fb_lay.addStretch(1)
+    def _build_work_view(self) -> None:
+        """Workspace: non-glass grid scrolling under floating Liquid Glass toolbar, summary & inspector."""
+        self._work_page = QWidget()
+        self._work_page.setObjectName("workPage")
+        self._work_page.installEventFilter(self)
 
-        self._btn_copy_color = QPushButton("Copy Color")
-        self._btn_copy_color.setProperty("variant", "tab")
-        self._btn_copy_color.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_copy_color.setToolTip("Copy compact 1-indexed Color page ranges for Print dialogs")
-        self._btn_copy_color.clicked.connect(lambda: self.copy_ranges("color"))
-        fb_lay.addWidget(self._btn_copy_color)
+        # 1. Back layer: Full-width non-glass virtualized page grid
+        self._grid = PageGridArea(self._tokens, self._work_page)
+        self._grid.pageSelected.connect(self._on_page_selected)
+        self._grid.pageEnlargeRequested.connect(self.open_large_preview)
+        self._grid.pageOverrideRequested.connect(self.set_page_override)
+        self._grid.resetAllOverridesRequested.connect(self.reset_all_overrides)
+        self._grid.scrolled.connect(self._on_grid_scrolled)
 
-        self._btn_copy_bw = QPushButton("Copy B&&W")
-        self._btn_copy_bw.setProperty("variant", "tab")
-        self._btn_copy_bw.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_copy_bw.setToolTip("Copy compact 1-indexed B&W page ranges for Print dialogs")
-        self._btn_copy_bw.clicked.connect(lambda: self.copy_ranges("bw"))
-        fb_lay.addWidget(self._btn_copy_bw)
+        # 2. Top scroll-edge fade (softens pages passing under the floating toolbar)
+        self._top_fade = TopScrollFade(self._tokens, self._work_page)
 
-        left_col.addWidget(self._filter_bar)
+        # 3. Floating Top Capsule Toolbar (live-blurs scrolling pages beneath it!)
+        self._toolbar = FloatingGlass(self._tokens, role="bar", pill=True, parent=self._work_page)
+        self._toolbar.set_backdrop_source(self._grid)
+        tb_lay = QHBoxLayout(self._toolbar)
+        tb_lay.setContentsMargins(10, 8, 10, 8)
+        tb_lay.setSpacing(6)
 
-        # Scrollable Thumbnail Grid wrapped in a relative container with top/bottom ScrollEdgeFade
-        self._grid_container = QWidget()
-        gc_lay = QVBoxLayout(self._grid_container)
-        gc_lay.setContentsMargins(0, 0, 0, 0)
-        gc_lay.setSpacing(0)
+        self._btn_home = QPushButton()
+        self._btn_home.setProperty("variant", "icon")
+        self._btn_home.setToolTip("Home")
+        self._btn_home.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_home.clicked.connect(self.go_home)
+        tb_lay.addWidget(self._btn_home)
 
-        self._grid_model = PageGridModel(self)
-        self._grid_view = PageGridView(self._palette, self._grid_container)
-        self._grid_view.setModel(self._grid_model)
-        self._grid_view.pageSelected.connect(self._on_page_selected)
-        self._grid_view.pageToggleRequested.connect(self.toggle_page_override)
-        self._grid_view.pageOverrideRequested.connect(self.set_page_override)
-        self._grid_view.resetAllOverridesRequested.connect(self.reset_all_overrides)
-        gc_lay.addWidget(self._grid_view)
+        doc_col = QVBoxLayout()
+        doc_col.setContentsMargins(2, 0, 4, 0)
+        doc_col.setSpacing(0)
+        self._lbl_doc_name = QLabel("")
+        self._lbl_doc_name.setProperty("role", "docTitle")
+        self._lbl_doc_pages = QLabel("")
+        self._lbl_doc_pages.setProperty("role", "docMeta")
+        doc_col.addWidget(self._lbl_doc_name)
+        doc_col.addWidget(self._lbl_doc_pages)
+        tb_lay.addLayout(doc_col, 1)
 
-        self._top_fade = ScrollEdgeFade(self._palette, edge="top", parent=self._grid_container)
-        self._bot_fade = ScrollEdgeFade(self._palette, edge="bottom", parent=self._grid_container)
-        self._grid_container.installEventFilter(self)
+        # Primary Filter Segmented Control (All | Color | B&W)
+        self._seg_filters = SegmentedControl(
+            self._tokens,
+            [("all", "All"), ("color", "Color"), ("bw", "B&&W")],
+        )
+        self._seg_filters.changed.connect(self.set_filter_mode)
+        tb_lay.addWidget(self._seg_filters)
 
-        left_col.addWidget(self._grid_container, 1)
-        wb_lay.addLayout(left_col, 1)
+        # Contextual Review pill (shown ONLY when near-threshold pages exist!)
+        self._btn_review = QPushButton("Review 0")
+        self._btn_review.setProperty("variant", "review")
+        self._btn_review.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_review.setVisible(False)
+        self._btn_review.clicked.connect(self._toggle_review_filter)
+        tb_lay.addWidget(self._btn_review)
 
-        # Right Pane: Live Page Inspector & Stepped Controls
-        self._inspector = InspectorPanel(self._palette)
+        # Secondary utility icons grouped by function
+        self._btn_more_filters = QPushButton()
+        self._btn_more_filters.setProperty("variant", "icon")
+        self._btn_more_filters.setToolTip("More filters (Paired, Edited)")
+        self._btn_more_filters.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_more_filters.clicked.connect(self._open_filter_popover)
+        tb_lay.addWidget(self._btn_more_filters)
+
+        self._btn_copy_menu = QPushButton()
+        self._btn_copy_menu.setProperty("variant", "icon")
+        self._btn_copy_menu.setToolTip("Copy page ranges")
+        self._btn_copy_menu.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_copy_menu.clicked.connect(self._open_copy_popover)
+        tb_lay.addWidget(self._btn_copy_menu)
+
+        self._btn_insp_toggle = QPushButton()
+        self._btn_insp_toggle.setProperty("variant", "icon")
+        self._btn_insp_toggle.setToolTip("Show or hide inspector")
+        self._btn_insp_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_insp_toggle.clicked.connect(self.toggle_inspector)
+        tb_lay.addWidget(self._btn_insp_toggle)
+
+        self._btn_work_more = QPushButton()
+        self._btn_work_more.setProperty("variant", "icon")
+        self._btn_work_more.setToolTip("More options")
+        self._btn_work_more.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_work_more.clicked.connect(lambda: self._open_more_popover(self._btn_work_more))
+        tb_lay.addWidget(self._btn_work_more)
+
+        # Single prominent workspace CTA: Export…
+        self._btn_export = QPushButton("Export…")
+        self._btn_export.setProperty("variant", "primary")
+        self._btn_export.setToolTip("Export split PDFs (Ctrl+E)")
+        self._btn_export.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_export.clicked.connect(self.open_export_dialog)
+        tb_lay.addWidget(self._btn_export)
+
+        # 4. Floating Bottom Capsules: Summary (click for ranges popover) + Thumbnail Size Zoom
+        self._summary_capsule = FloatingGlass(self._tokens, role="bar", pill=True, parent=self._work_page)
+        self._summary_capsule.set_backdrop_source(self._grid)
+        sc_lay = QHBoxLayout(self._summary_capsule)
+        sc_lay.setContentsMargins(6, 2, 6, 2)
+        self._btn_summary = QPushButton("0 color · 0 B&&W · 0 sheets")
+        self._btn_summary.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_summary.setToolTip("Click to view and copy page ranges")
+        self._btn_summary.clicked.connect(self._open_ranges_popover)
+        sc_lay.addWidget(self._btn_summary)
+
+        self._zoom_capsule = FloatingGlass(self._tokens, role="bar", pill=True, parent=self._work_page)
+        self._zoom_capsule.set_backdrop_source(self._grid)
+        zc_lay = QHBoxLayout(self._zoom_capsule)
+        zc_lay.setContentsMargins(12, 4, 14, 4)
+        zc_lay.setSpacing(8)
+        self._lbl_zoom_ico = QLabel()
+        self._sl_zoom = QSlider(Qt.Orientation.Horizontal)
+        self._sl_zoom.setRange(110, 260)
+        self._sl_zoom.setValue(160)
+        self._sl_zoom.setFixedWidth(92)
+        self._sl_zoom.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sl_zoom.setToolTip("Thumbnail size")
+        self._sl_zoom.valueChanged.connect(self._on_zoom_changed)
+        zc_lay.addWidget(self._lbl_zoom_ico)
+        zc_lay.addWidget(self._sl_zoom)
+
+        # 5. Floating Right-Hand Resizable Inspector (Page | Document tabs)
+        self._inspector = InspectorPanel(self._tokens, self._work_page)
         self._inspector.settingsChanged.connect(self._on_settings_changed)
         self._inspector.doubleSidedChanged.connect(self._on_duplex_changed)
         self._inspector.highlightPixelsToggled.connect(self._on_highlight_toggled)
         self._inspector.overrideRequested.connect(self.set_page_override)
-        wb_lay.addWidget(self._inspector)
+        self._inspector.stepPageRequested.connect(self.step_page)
+        self._inspector.enlargeRequested.connect(self._enlarge_selected_page)
+        self._inspector.widthResizeRequested.connect(self._set_inspector_width)
 
-        self._stack.addWidget(workbench)
+        self._stack.addWidget(self._work_page)
 
-        # ── 3. BOTTOM FLOATING GLASS EXPORT DOCK ────────────────────────────
-        self._bottom_dock = GlassPanel(self._palette, role="chrome", radius=8)
-        bd_lay = QVBoxLayout(self._bottom_dock)
-        bd_lay.setContentsMargins(12, 8, 12, 8)
-        bd_lay.setSpacing(6)
+    def _bind_shortcuts(self) -> None:
+        QShortcut(QKeySequence("Ctrl+O"), self, activated=self.browse_pdf)
+        QShortcut(QKeySequence("Ctrl+E"), self, activated=self._shortcut_export)
 
-        # Progress Strip (shown only during active scan or export)
-        self._progress_row = QWidget()
-        pr_lay = QHBoxLayout(self._progress_row)
-        pr_lay.setContentsMargins(0, 0, 0, 0)
-        pr_lay.setSpacing(10)
-        self._lbl_progress = QLabel("Scanning PDF...")
-        self._lbl_progress.setProperty("role", "secondary")
-        self._progress_bar = QProgressBar()
-        self._progress_bar.setTextVisible(False)
-        self._btn_cancel = QPushButton("Cancel")
-        self._btn_cancel.setProperty("variant", "danger")
-        self._btn_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_cancel.clicked.connect(self._cancel_active_task)
-        pr_lay.addWidget(self._lbl_progress)
-        pr_lay.addWidget(self._progress_bar, 1)
-        pr_lay.addWidget(self._btn_cancel)
-        self._progress_row.setVisible(False)
-        bd_lay.addWidget(self._progress_row)
+    def _shortcut_export(self) -> None:
+        if self._stack.currentIndex() == 1 and self._summary is not None:
+            self.open_export_dialog()
 
-        # Main Summary + Export Controls Row
-        action_row = QHBoxLayout()
-        action_row.setSpacing(10)
-
-        summary_col = QVBoxLayout()
-        summary_col.setSpacing(1)
-        self._lbl_summary = QLabel("Ready: Open or drop a PDF file to begin")
-        self._lbl_summary.setStyleSheet("font-weight: 700; font-size: 13px;")
-        self._lbl_ranges_hint = QLabel("Double-click any page thumbnail or press Space to toggle Color / B&W.")
-        self._lbl_ranges_hint.setProperty("role", "subtle")
-        summary_col.addWidget(self._lbl_summary)
-        summary_col.addWidget(self._lbl_ranges_hint)
-        action_row.addLayout(summary_col, 1)
-
-        self._chk_grayscale_bw = GlassCheckBox("True Grayscale B&W", self._palette)
-        self._chk_grayscale_bw.setToolTip(
-            "Converts tinted or manually-overridden B&W pages to DeviceGray so print shops never bill them as color"
-        )
-        action_row.addWidget(self._chk_grayscale_bw)
-
-        self._btn_open_folder = QPushButton("Open Folder")
-        self._btn_open_folder.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_open_folder.setVisible(False)
-        self._btn_open_folder.clicked.connect(self._open_last_export_folder)
-        action_row.addWidget(self._btn_open_folder)
-
-        self._btn_save_color = QPushButton("Save Color")
-        self._btn_save_color.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_save_color.setEnabled(False)
-        self._btn_save_color.clicked.connect(lambda: self._start_export_dialog(True, False))
-        action_row.addWidget(self._btn_save_color)
-
-        self._btn_save_bw = QPushButton("Save B&&W")
-        self._btn_save_bw.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_save_bw.setEnabled(False)
-        self._btn_save_bw.clicked.connect(lambda: self._start_export_dialog(False, True))
-        action_row.addWidget(self._btn_save_bw)
-
-        self._btn_save_both = QPushButton("Export Both PDFs")
-        self._btn_save_both.setProperty("variant", "primary")
-        self._btn_save_both.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._btn_save_both.setEnabled(False)
-        self._btn_save_both.clicked.connect(lambda: self._start_export_dialog(True, True))
-        action_row.addWidget(self._btn_save_both)
-
-        bd_lay.addLayout(action_row)
-        root.addWidget(self._bottom_dock)
-
-        self.set_filter_mode("all")
-
+    # ── Overlay Geometry Management ─────────────────────────────────────────
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self._grid_container and event.type() == event.Type.Resize:
-            w = self._grid_container.width()
-            h = self._grid_container.height()
-            self._top_fade.setGeometry(0, 0, w, 24)
-            self._bot_fade.setGeometry(0, max(0, h - 24), w, 24)
-            self._top_fade.raise_()
-            self._bot_fade.raise_()
+        if event.type() == QEvent.Type.Resize:
+            if watched is self._work_page:
+                self._layout_workspace()
+            elif watched is self._stage:
+                self._layout_stage_overlays()
         return super().eventFilter(watched, event)
 
-    # ── Theme Management ────────────────────────────────────────────────────
-    def apply_theme(self, mode: str, *, solid: bool | None = None) -> None:
-        self._theme_mode = mode if mode in ("light", "dark") else "light"
-        if solid is not None:
-            self._solid_panels = solid
-        self._palette = get_palette(self._theme_mode, solid=self._solid_panels)
-        self.setStyleSheet(build_stylesheet(self._palette))
+    def _layout_workspace(self) -> None:
+        w = self._work_page.width()
+        h = self._work_page.height()
+        if w <= 0 or h <= 0:
+            return
 
-        self._canvas.set_palette_tokens(self._palette)
-        for panel in (self._top_bar, self._drop_card, self._filter_bar, self._bottom_dock):
-            panel.set_palette_tokens(self._palette)
-        self._top_fade.set_palette_tokens(self._palette)
-        self._bot_fade.set_palette_tokens(self._palette)
-        self._grid_view.set_palette_tokens(self._palette)
-        self._inspector.set_palette_tokens(self._palette)
-        self._chk_grayscale_bw.set_palette_tokens(self._palette)
+        insp_w = self._inspector_width if self._inspector_open else 0
+        right_edge = w - (insp_w + 24) if self._inspector_open else w
 
-        p = self._palette
-        self._btn_home.setIcon(make_glyph_icon("back", p.ink_primary, 15))
-        self._btn_open.setIcon(make_glyph_icon("open", p.primary_fg, 16))
-        self._btn_landing_open.setIcon(make_glyph_icon("open", p.primary_fg, 16))
-        self._btn_sample.setIcon(make_glyph_icon("spark", p.ink_primary, 16))
-        self._btn_about.setIcon(make_glyph_icon("info", p.ink_primary, 16))
-        self._btn_copy_color.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
-        self._btn_copy_bw.setIcon(make_glyph_icon("copy", p.ink_secondary, 15))
-        self._btn_save_both.setIcon(make_glyph_icon("export", p.primary_fg, 16))
-        self._btn_glass_mode.setText("Solid" if self._solid_panels else "Glass")
-        if self._theme_mode == "light":
-            self._btn_theme.setText("Dark")
-            self._btn_theme.setIcon(make_glyph_icon("moon", p.ink_primary, 16))
-        else:
-            self._btn_theme.setText("Light")
-            self._btn_theme.setIcon(make_glyph_icon("sun", p.ink_primary, 16))
+        # Grid fills entire left region behind floating toolbar & bottom capsules
+        self._grid.setGeometry(0, 0, max(200, right_edge), h)
+        self._top_fade.setGeometry(0, 0, max(200, right_edge), 70)
 
-        # Sync native Windows 11 DWM Acrylic see-through blur & Light/Dark OS titlebar
-        acrylic_active = apply_native_acrylic_backdrop(
-            int(self.winId()),
-            enabled=(self._native_acrylic and not self._solid_panels),
-            dark=(self._theme_mode == "dark"),
+        # Floating top capsule toolbar
+        tb_w = max(280, right_edge - 24)
+        self._toolbar.setGeometry(12, 8, tb_w, 52)
+        self._update_elided_doc_title()
+
+        # Floating bottom capsules centered inside grid region
+        self._summary_capsule.adjustSize()
+        sw = max(210, self._summary_capsule.sizeHint().width())
+        zw = 140
+        show_zoom = right_edge >= 480
+        self._zoom_capsule.setVisible(show_zoom)
+        total_w = sw + (8 + zw if show_zoom else 0)
+        bx = max(12, (right_edge - total_w) // 2)
+        by = h - 54
+        self._summary_capsule.setGeometry(bx, by, sw, 42)
+        if show_zoom:
+            self._zoom_capsule.setGeometry(bx + sw + 8, by, zw, 42)
+
+        # Floating right-hand inspector
+        self._inspector.setVisible(self._inspector_open)
+        if self._inspector_open:
+            self._inspector.setGeometry(w - insp_w - 12, 8, insp_w, max(200, h - 20))
+
+        self._top_fade.raise_()
+        self._toolbar.raise_()
+        self._summary_capsule.raise_()
+        self._zoom_capsule.raise_()
+        self._inspector.raise_()
+
+    def _layout_stage_overlays(self) -> None:
+        w = self._stage.width()
+        h = self._stage.height()
+        self._drop_overlay.setGeometry(10, 10, max(100, w - 20), max(100, h - 20))
+        if self._prog_capsule.isVisible():
+            self._prog_capsule.adjustSize()
+            pw = self._prog_capsule.sizeHint().width()
+            self._prog_capsule.setGeometry((w - pw) // 2, h - 108, pw, 44)
+            self._prog_capsule.raise_()
+        if self._toast_box.isVisible():
+            self._toast_box.adjustSize()
+            tw = min(w - 32, self._toast_box.sizeHint().width())
+            self._toast_box.setGeometry((w - tw) // 2, h - 106, tw, 38)
+            self._toast_box.raise_()
+        self._update_elided_recent_name()
+
+    def _on_grid_scrolled(self) -> None:
+        self._toolbar.update()
+        self._summary_capsule.update()
+        self._zoom_capsule.update()
+
+    def _on_zoom_changed(self, value: int) -> None:
+        self._grid.set_thumbnail_size(value)
+        self._on_grid_scrolled()
+
+    def _set_inspector_width(self, new_w: int) -> None:
+        self._inspector_width = max(300, min(480, new_w))
+        self._layout_workspace()
+
+    def toggle_inspector(self) -> None:
+        self._inspector_open = not self._inspector_open
+        self._sync_inspector_toggle_btn()
+        self._layout_workspace()
+
+    def _sync_inspector_toggle_btn(self) -> None:
+        self._btn_insp_toggle.setProperty("active", "true" if self._inspector_open else "false")
+        self._btn_insp_toggle.style().unpolish(self._btn_insp_toggle)
+        self._btn_insp_toggle.style().polish(self._btn_insp_toggle)
+
+    # ── Theme & Glass Appearance (macOS 27 Slider + Solid Fallback) ─────────
+    def _apply_tokens(self) -> None:
+        self._tokens = self._resolve_tokens()
+        t = self._tokens
+        self.setStyleSheet(build_stylesheet(t))
+        self._home_page.setStyleSheet(f"QWidget#homePage {{ background-color: {t.canvas}; }}")
+        self._work_page.setStyleSheet(f"QWidget#workPage {{ background-color: {t.canvas}; }}")
+
+        self._grid.set_tokens(t)
+        self._top_fade.set_tokens(t)
+        self._toolbar.set_tokens(t)
+        self._summary_capsule.set_tokens(t)
+        self._zoom_capsule.set_tokens(t)
+        self._prog_capsule.set_tokens(t)
+        self._inspector.set_tokens(t)
+        self._seg_filters.set_tokens(t)
+
+        # Icons
+        self._btn_home.setIcon(make_glyph_icon("home", t.text, 17))
+        self._btn_more_filters.setIcon(make_glyph_icon("filter", t.text, 17))
+        self._btn_copy_menu.setIcon(make_glyph_icon("copy", t.text, 17))
+        self._btn_insp_toggle.setIcon(make_glyph_icon("side", t.text, 17))
+        self._btn_work_more.setIcon(make_glyph_icon("more", t.text, 17))
+        self._btn_home_more.setIcon(make_glyph_icon("more", t.text, 17))
+        self._lbl_zoom_ico.setPixmap(make_glyph_icon("grid", t.text2, 16).pixmap(16, 16))
+        self._lbl_recent_ico.setPixmap(make_glyph_icon("doc", t.text2, 18).pixmap(18, 18))
+        self._lbl_recent_resume.setStyleSheet(f"color: {t.accent}; font-weight: 600; background: transparent;")
+
+        self._drop_overlay.setStyleSheet(
+            f"background-color: {t.accent_soft}; border: 2px dashed {t.accent};"
+            f"border-radius: 18px; color: {t.text}; font-size: 20px; font-weight: 600;"
         )
-        self._canvas.set_native_acrylic(acrylic_active)
-        self._top_fade.set_fade_enabled(not acrylic_active)
-        self._bot_fade.set_fade_enabled(not acrylic_active)
 
-        # Refresh active selected page badge with new palette colors
-        if self._summary is not None and self._selected_page_index is not None:
-            self._inspector.set_selected_page(self._summary.pages[self._selected_page_index])
+        self._sync_inspector_toggle_btn()
+        apply_native_window_theme(int(self.winId()), dark=(t.mode == "dark"))
 
-    def toggle_solid_panels(self) -> None:
-        self.apply_theme(self._theme_mode, solid=not self._solid_panels)
+        if self._settings_dlg is not None and self._settings_dlg.isVisible():
+            self._settings_dlg.refresh_tokens(t)
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
-        acrylic_active = apply_native_acrylic_backdrop(
-            int(self.winId()),
-            enabled=(self._native_acrylic and not self._solid_panels),
-            dark=(self._theme_mode == "dark"),
-        )
-        self._canvas.set_native_acrylic(acrylic_active)
-        self._top_fade.set_fade_enabled(not acrylic_active)
-        self._bot_fade.set_fade_enabled(not acrylic_active)
+        apply_native_window_theme(int(self.winId()), dark=(self._tokens.mode == "dark"))
+        self._layout_workspace()
+        self._layout_stage_overlays()
 
+    def set_theme_preference(self, pref: str) -> None:
+        if pref in ("system", "light", "dark"):
+            self._theme_pref = pref
+            self._apply_tokens()
+
+    def set_glass_tint(self, tint: float) -> None:
+        self._glass_tint = max(0.45, min(0.95, float(tint)))
+        self._apply_tokens()
+
+    def set_reduce_transparency(self, solid: bool) -> None:
+        self._solid_panels = bool(solid)
+        self._apply_tokens()
+
+    # ── Navigation (Clean Home vs. Workspace) ───────────────────────────────
     def go_home(self) -> None:
-        """Navigate back to the clean Home / Dropzone landing view."""
         self._stack.setCurrentIndex(0)
-        self._btn_home.setVisible(False)
         if self._analysis is not None:
-            self._btn_resume.setText(f"Resume: {self._analysis.pdf_path.name[:24]}")
-            self._btn_resume.setVisible(True)
+            self._recent_box.setVisible(True)
+            self._update_elided_recent_name()
         else:
-            self._btn_resume.setVisible(False)
+            self._recent_box.setVisible(False)
 
     def return_to_workbench(self) -> None:
-        """Return from Home back to the currently analyzed document."""
         if self._analysis is not None:
             self._stack.setCurrentIndex(1)
-            self._btn_home.setVisible(True)
-            self._btn_resume.setVisible(False)
+            self._layout_workspace()
 
-    def toggle_theme(self) -> None:
-        self.apply_theme("dark" if self._theme_mode == "light" else "light")
+    def _update_elided_doc_title(self) -> None:
+        if self._analysis is None:
+            return
+        full = self._analysis.pdf_path.name
+        avail = max(110, min(280, self._toolbar.width() - 560))
+        fm = QFontMetrics(self._lbl_doc_name.font())
+        self._lbl_doc_name.setText(fm.elidedText(full, Qt.TextElideMode.ElideMiddle, avail))
+        self._lbl_doc_name.setToolTip(full)
+
+    def _update_elided_recent_name(self) -> None:
+        if self._analysis is None:
+            return
+        full = self._analysis.pdf_path.name
+        avail = max(180, self._btn_recent.width() - 120)
+        fm = QFontMetrics(self._lbl_recent_name.font())
+        self._lbl_recent_name.setText(fm.elidedText(full, Qt.TextElideMode.ElideMiddle, avail))
+        self._btn_recent.setToolTip(f"Resume {full}")
 
     # ── Native Drag & Drop ──────────────────────────────────────────────────
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
         if event.mimeData().hasUrls():
             for url in event.mimeData().urls():
                 if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf"):
+                    self._drop_overlay.setVisible(True)
+                    self._drop_overlay.raise_()
                     event.acceptProposedAction()
                     return
         event.ignore()
 
+    def dragLeaveEvent(self, event: QDragLeaveEvent) -> None:  # noqa: N802
+        self._drop_overlay.setVisible(False)
+        super().dragLeaveEvent(event)
+
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        self._drop_overlay.setVisible(False)
         for url in event.mimeData().urls():
             if url.isLocalFile() and url.toLocalFile().lower().endswith(".pdf"):
                 self.open_pdf(Path(url.toLocalFile()))
@@ -592,12 +647,12 @@ class PDFSeparatorWindow(QMainWindow):
                 return
         event.ignore()
 
-    # ── Document Loading & Multi-Core Analysis ──────────────────────────────
+    # ── Document Loading & Multi-Core Scan ──────────────────────────────────
     def browse_pdf(self) -> None:
         start_dir = str(self._analysis.pdf_path.parent) if self._analysis else str(Path.home())
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select PDF Document",
+            "Choose PDF Document",
             start_dir,
             "PDF Documents (*.pdf);;All Files (*.*)",
         )
@@ -616,18 +671,11 @@ class PDFSeparatorWindow(QMainWindow):
             QMessageBox.warning(self, "File Not Found", f"Could not locate:\n{pdf_path}")
             return
 
-        self._btn_open.setEnabled(False)
-        self._btn_landing_open.setEnabled(False)
-        self._btn_sample.setEnabled(False)
-        self._btn_save_color.setEnabled(False)
-        self._btn_save_bw.setEnabled(False)
-        self._btn_save_both.setEnabled(False)
-        self._btn_open_folder.setVisible(False)
-
-        self._progress_bar.setRange(0, 100)
-        self._progress_bar.setValue(0)
-        self._lbl_progress.setText(f"Scanning '{pdf_path.name}' across CPU cores...")
-        self._progress_row.setVisible(True)
+        self._prog_bar.setRange(0, 100)
+        self._prog_bar.setValue(0)
+        self._lbl_prog.setText(f"Scanning {pdf_path.name}…")
+        self._prog_capsule.setVisible(True)
+        self._layout_stage_overlays()
 
         runner = AnalyzeRunner(pdf_path, password=password, parent=self)
         runner.progress.connect(self._on_scan_progress)
@@ -645,12 +693,11 @@ class PDFSeparatorWindow(QMainWindow):
         runner.deleteLater()
 
     def _on_scan_progress(self, current: int, total: int) -> None:
-        pct = int((current / max(total, 1)) * 100)
-        self._progress_bar.setValue(pct)
-        self._lbl_progress.setText(f"Scanning page {current} of {total}...")
+        self._prog_bar.setValue(int((current / max(total, 1)) * 100))
+        self._lbl_prog.setText(f"Scanning page {current} of {total}…")
 
     def _on_password_required(self, pdf_path_str: str) -> None:
-        self._restore_idle_controls()
+        self._prog_capsule.setVisible(False)
         pwd, ok = QInputDialog.getText(
             self,
             "Password-Protected PDF",
@@ -661,124 +708,104 @@ class PDFSeparatorWindow(QMainWindow):
             self.open_pdf(Path(pdf_path_str), password=pwd)
 
     def _on_scan_cancelled(self) -> None:
-        self._restore_idle_controls()
-        self._show_toast("Scan cancelled.")
+        self._prog_capsule.setVisible(False)
+        self.show_toast("Scan cancelled.")
 
     def _on_scan_failed(self, err_msg: str) -> None:
-        self._restore_idle_controls()
+        self._prog_capsule.setVisible(False)
         QMessageBox.critical(self, "PDF Analysis Error", f"Could not analyze PDF:\n{err_msg}")
 
     def _on_scan_finished(self, result: AnalysisResult) -> None:
+        self._prog_capsule.setVisible(False)
         self._analysis = result
         self._overrides.clear()
         self._selected_page_index = 0 if result.total_pages > 0 else None
-        self._restore_idle_controls()
 
-        self._lbl_doc_meta.setText(
-            f"{result.pdf_path.name}  •  {result.total_pages} pages  •  scanned in {result.elapsed_sec:.2f}s"
-        )
+        self._lbl_doc_pages.setText(f"{result.total_pages} pages")
         self._stack.setCurrentIndex(1)
-        self._btn_home.setVisible(True)
-        self._btn_resume.setVisible(False)
+        self._layout_workspace()
+        self._update_elided_doc_title()
         self._reclassify(reset_model=True)
 
         if result.total_pages > 0:
-            self._select_page_in_grid(0)
+            self._select_page(0)
 
-    def _restore_idle_controls(self) -> None:
-        self._progress_row.setVisible(False)
-        self._btn_open.setEnabled(True)
-        self._btn_landing_open.setEnabled(True)
-        self._btn_sample.setEnabled(True)
-        if self._summary is not None:
-            self._update_export_buttons()
-
-    # ── Instant (<2ms) Re-Classification & Manual Overrides ─────────────────
+    # ── Instant (<2ms) Re-Classification, Filtering & Selection ─────────────
     def _reclassify(self, *, reset_model: bool = False) -> None:
         if self._analysis is None:
             return
-        settings: DetectionSettings = self._inspector.current_settings
         summary = classify_pages(
             self._analysis.pages,
-            settings,
+            self._inspector.current_settings,
             is_double_sided=self._inspector.is_double_sided,
             overrides=self._overrides,
         )
         self._summary = summary
 
         if reset_model:
-            self._grid_model.set_document(self._analysis.pages, summary)
+            self._grid.set_document(self._analysis.pages, summary)
         else:
-            self._grid_model.update_summary(summary)
+            self._grid.update_summary(summary)
 
-        # Update filter tab counts
-        counts = {
-            "all": summary.total_pages,
-            "color": len(summary.color_pages),
-            "bw": len(summary.bw_pages),
-            "paired": len(summary.paired_pages),
-            "manual": len(summary.manual_pages),
-        }
-        labels = {
-            "all": "All",
-            "color": "Color",
-            "bw": "B&&W",
-            "paired": "Paired",
-            "manual": "Manual",
-        }
-        for key, btn in self._filter_buttons.items():
-            btn.setText(f"{labels[key]} ({counts[key]})")
+        # Update primary filter counts (All | Color | B&W)
+        self._seg_filters.update_label("all", f"All {summary.total_pages}")
+        self._seg_filters.update_label("color", f"Color {len(summary.color_pages)}")
+        self._seg_filters.update_label("bw", f"B&&W {len(summary.bw_pages)}")
 
-        # Update bottom summary readout
-        sheet_word = "duplex sheets" if summary.is_double_sided else "sheets"
-        self._lbl_summary.setText(
-            f"Color: {len(summary.color_pages)} pages ({summary.color_sheets} {sheet_word})   •   "
-            f"B&W: {len(summary.bw_pages)} pages ({summary.bw_sheets} {sheet_word})"
+        # Contextual amber Review pill (shown ONLY when near-threshold pages exist)
+        rev_count = len(summary.review_pages)
+        self._btn_review.setText(f"Review {rev_count}")
+        self._btn_review.setVisible(rev_count > 0 or self._grid.filter_mode == "review")
+
+        # Highlight secondary filter icon when paired/edited filter is active
+        sec_active = self._grid.filter_mode in ("paired", "edited")
+        self._btn_more_filters.setProperty("active", "true" if sec_active else "false")
+        self._btn_more_filters.style().unpolish(self._btn_more_filters)
+        self._btn_more_filters.style().polish(self._btn_more_filters)
+
+        # Compact floating summary pill
+        total_sheets = summary.color_sheets + summary.bw_sheets
+        self._btn_summary.setText(
+            f"{len(summary.color_pages)} color  ·  {len(summary.bw_pages)} B&&W  ·  {total_sheets} sheets"
         )
-        c_rng = summary.color_ranges_text
-        b_rng = summary.bw_ranges_text
-        if len(c_rng) > 42:
-            c_rng = c_rng[:39] + "..."
-        if len(b_rng) > 42:
-            b_rng = b_rng[:39] + "..."
-        self._lbl_ranges_hint.setText(f"Color: {c_rng}   |   B&W: {b_rng}")
+        self._layout_workspace()
 
-        self._update_export_buttons()
-
+        self._inspector.update_summary(summary)
         if self._selected_page_index is not None and self._selected_page_index < summary.total_pages:
             self._inspector.set_selected_page(summary.pages[self._selected_page_index])
             self._request_page_preview(self._selected_page_index)
 
-    def _update_export_buttons(self) -> None:
-        if self._summary is None:
-            for b in (self._btn_save_color, self._btn_save_bw, self._btn_save_both):
-                b.setEnabled(False)
-            return
-        has_color = len(self._summary.color_pages) > 0
-        has_bw = len(self._summary.bw_pages) > 0
-        self._btn_save_color.setEnabled(has_color)
-        self._btn_save_color.setToolTip("" if has_color else "No color pages detected")
-        self._btn_save_bw.setEnabled(has_bw)
-        self._btn_save_bw.setToolTip("" if has_bw else "No B&W pages detected")
-        self._btn_save_both.setEnabled(has_color or has_bw)
-        self._btn_copy_color.setEnabled(has_color)
-        self._btn_copy_bw.setEnabled(has_bw)
+        self._on_grid_scrolled()
 
     def set_filter_mode(self, mode: str) -> None:
-        self._grid_model.set_filter(mode)
-        for key, btn in self._filter_buttons.items():
-            btn.setProperty("active", "true" if key == mode else "false")
-            btn.style().unpolish(btn)
-            btn.style().polish(btn)
-        if self._selected_page_index is not None:
-            row = self._grid_model.row_for_page(self._selected_page_index)
-            if row >= 0:
-                self._grid_view.setCurrentIndex(self._grid_model.index(row, 0))
+        self._grid.set_filter(mode)
+        if mode in ("all", "color", "bw"):
+            self._seg_filters.set_active(mode)
+        else:
+            self._seg_filters.set_active("")
+        sec_active = mode in ("paired", "edited")
+        self._btn_more_filters.setProperty("active", "true" if sec_active else "false")
+        self._btn_more_filters.style().unpolish(self._btn_more_filters)
+        self._btn_more_filters.style().polish(self._btn_more_filters)
 
-    def _select_page_in_grid(self, page_index: int) -> None:
-        row = self._grid_model.row_for_page(page_index)
-        if row >= 0:
-            self._grid_view.setCurrentIndex(self._grid_model.index(row, 0))
+        vis = self._grid.visible_pages
+        if vis and self._selected_page_index not in vis:
+            self._select_page(vis[0])
+        self._on_grid_scrolled()
+
+    def _toggle_review_filter(self) -> None:
+        if self._grid.filter_mode == "review":
+            self.set_filter_mode("all")
+            return
+        self.set_filter_mode("review")
+        if self._summary and self._summary.review_pages:
+            self._select_page(self._summary.review_pages[0], scroll=True)
+            self._inspector.show_tab("page")
+            if not self._inspector_open:
+                self.toggle_inspector()
+
+    def _select_page(self, page_index: int, *, scroll: bool = False) -> None:
+        self._grid.set_selected_page(page_index, scroll_into_view=scroll)
         self._on_page_selected(page_index)
 
     def _on_page_selected(self, page_index: int) -> None:
@@ -787,6 +814,14 @@ class PDFSeparatorWindow(QMainWindow):
         self._selected_page_index = page_index
         self._inspector.set_selected_page(self._summary.pages[page_index])
         self._request_page_preview(page_index)
+
+    def step_page(self, delta: int) -> None:
+        vis = self._grid.visible_pages
+        if not vis:
+            return
+        idx = vis.index(self._selected_page_index) if self._selected_page_index in vis else 0
+        nxt = max(0, min(len(vis) - 1, idx + delta))
+        self._select_page(vis[nxt], scroll=True)
 
     def _on_settings_changed(self, _settings: DetectionSettings) -> None:
         self._reclassify(reset_model=False)
@@ -798,30 +833,11 @@ class PDFSeparatorWindow(QMainWindow):
         if self._selected_page_index is not None:
             self._request_page_preview(self._selected_page_index)
 
-    def toggle_page_override(self, page_index: int) -> None:
-        if self._summary is None or page_index < 0 or page_index >= self._summary.total_pages:
-            return
-        cls = self._summary.pages[page_index]
-        target_is_color = not cls.final_is_color
-        # If target matches raw auto state (and no duplex forcing), clear override cleanly
-        if target_is_color == cls.raw_is_color and not (
-            self._summary.is_double_sided and cls.paired_with is not None and not target_is_color
-        ):
-            self._overrides.pop(page_index, None)
-        else:
-            self._overrides[page_index] = target_is_color
-        self._reclassify(reset_model=False)
-        self._show_toast(
-            f"Page {page_index + 1} set to {'Color' if target_is_color else 'B&W'}."
-        )
-
     def set_page_override(self, page_index: int, value: bool | None) -> None:
         if value is None:
             self._overrides.pop(page_index, None)
-            self._show_toast(f"Page {page_index + 1} reset to Auto.")
         else:
             self._overrides[page_index] = bool(value)
-            self._show_toast(f"Page {page_index + 1} forced to {'Color' if value else 'B&W'}.")
         self._reclassify(reset_model=False)
 
     def reset_all_overrides(self) -> None:
@@ -829,9 +845,9 @@ class PDFSeparatorWindow(QMainWindow):
             return
         self._overrides.clear()
         self._reclassify(reset_model=False)
-        self._show_toast("Cleared all manual page overrides.")
+        self.show_toast("Cleared all page edits.")
 
-    # ── Async High-Res Page Preview & Heatmap ───────────────────────────────
+    # ── Async High-Res Page Preview & Lightbox ──────────────────────────────
     def _request_page_preview(self, page_index: int) -> None:
         if self._analysis is None:
             return
@@ -843,7 +859,6 @@ class PDFSeparatorWindow(QMainWindow):
             return
         if self._preview_runner is not None and self._preview_runner.is_running:
             return
-
         page_index = self._pending_preview_page
         self._pending_preview_page = None
         self._preview_req_id += 1
@@ -870,41 +885,178 @@ class PDFSeparatorWindow(QMainWindow):
         if self._pending_preview_page is not None:
             self._dispatch_preview_runner()
 
-    def _on_preview_ready(
-        self,
-        req_id: int,
-        page_index: int,
-        png_bytes: bytes,
-        _color_frac: float,
-    ) -> None:
+    def _on_preview_ready(self, req_id: int, page_index: int, png_bytes: bytes, _frac: float) -> None:
         if req_id != self._preview_req_id or page_index != self._selected_page_index:
             return
         self._inspector.set_preview_png(png_bytes)
 
-    # ── Copy Ranges & Background Export ─────────────────────────────────────
+    def _enlarge_selected_page(self) -> None:
+        if self._selected_page_index is not None:
+            self.open_large_preview(self._selected_page_index)
+
+    def open_large_preview(self, page_index: int) -> None:
+        if self._analysis is None:
+            return
+        try:
+            png, _, _, _ = render_page_preview(
+                self._analysis.pdf_path,
+                page_index,
+                self._inspector.current_settings,
+                max_dimension=1360,
+                highlight_color_pixels=self._inspector.highlight_enabled,
+                password=self._analysis.password,
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Preview Error", str(exc))
+            return
+        dlg = LargePreviewDialog(
+            self._tokens,
+            page_index + 1,
+            png,
+            highlight=self._inspector.highlight_enabled,
+            parent=self,
+        )
+        dlg.exec()
+
+    # ── Floating Popovers (Filter, Copy, Ranges, More) ──────────────────────
+    def _open_filter_popover(self) -> None:
+        if self._summary is None:
+            return
+        pop = GlassPopover(self._tokens, self)
+        pop.add_item(
+            "Added for two-sided",
+            lambda: self.set_filter_mode("paired"),
+            right_text=str(len(self._summary.paired_pages)),
+        )
+        pop.add_item(
+            "Edited by you",
+            lambda: self.set_filter_mode("edited"),
+            right_text=str(len(self._summary.manual_pages)),
+        )
+        pop.add_separator()
+        pop.add_item("Show all pages", lambda: self.set_filter_mode("all"))
+        pop.show_anchored(self._btn_more_filters)
+
+    def _open_copy_popover(self) -> None:
+        if self._summary is None:
+            return
+        pop = GlassPopover(self._tokens, self)
+        pop.add_item(
+            "Copy color page ranges",
+            lambda: self.copy_ranges("color"),
+            enabled=bool(self._summary.color_pages),
+        )
+        pop.add_item(
+            "Copy B&W page ranges",
+            lambda: self.copy_ranges("bw"),
+            enabled=bool(self._summary.bw_pages),
+        )
+        pop.show_anchored(self._btn_copy_menu)
+
+    def _open_ranges_popover(self) -> None:
+        if self._summary is None:
+            return
+        s = self._summary
+        pop = GlassPopover(self._tokens, self)
+        paired_note = (
+            f"\n{len(s.color_pages) - len(s.paired_pages)} detected + {len(s.paired_pages)} added for two-sided"
+            if s.is_double_sided and s.paired_pages
+            else ""
+        )
+        pop.add_info_block(
+            f"Color: {len(s.color_pages)} pages, {s.color_sheets} sheets",
+            s.color_ranges_text + paired_note,
+        )
+        pop.add_info_block(
+            f"B&W: {len(s.bw_pages)} pages, {s.bw_sheets} sheets",
+            s.bw_ranges_text,
+        )
+        pop.add_separator()
+        pop.add_item(
+            "Copy color page ranges",
+            lambda: self.copy_ranges("color"),
+            enabled=bool(s.color_pages),
+        )
+        pop.add_item(
+            "Copy B&W page ranges",
+            lambda: self.copy_ranges("bw"),
+            enabled=bool(s.bw_pages),
+        )
+        pop.show_anchored(self._summary_capsule, center=True)
+
+    def _open_more_popover(self, anchor: QWidget) -> None:
+        pop = GlassPopover(self._tokens, self)
+        pop.add_item("Open PDF…", self.browse_pdf, right_text="Ctrl+O")
+        if self._stack.currentIndex() == 1 and self._summary is not None:
+            pop.add_item(
+                "Copy color page ranges",
+                lambda: self.copy_ranges("color"),
+                enabled=bool(self._summary.color_pages),
+            )
+            pop.add_item(
+                "Copy B&W page ranges",
+                lambda: self.copy_ranges("bw"),
+                enabled=bool(self._summary.bw_pages),
+            )
+        pop.add_separator()
+        pop.add_item("Settings…", self.open_settings_dialog)
+        pop.add_item("About", self.open_about_dialog)
+        pop.show_anchored(anchor)
+
     def copy_ranges(self, bucket: str) -> None:
         if self._summary is None:
             return
         text = self._summary.color_ranges_text if bucket == "color" else self._summary.bw_ranges_text
         if text == "None":
-            self._show_toast(f"No {'Color' if bucket == 'color' else 'B&W'} pages to copy.")
+            self.show_toast(f"No {'color' if bucket == 'color' else 'B&W'} pages to copy.")
             return
         QApplication.clipboard().setText(text)
-        label = "Color" if bucket == "color" else "B&W"
-        self._show_toast(f"Copied {label} print ranges: {text}")
+        self.show_toast(f"Copied: {text}")
 
-    def _start_export_dialog(self, save_color: bool, save_bw: bool) -> None:
+    # ── Settings, About & Unified Export Dialog ─────────────────────────────
+    def open_settings_dialog(self) -> None:
+        dlg = SettingsDialog(
+            self._tokens,
+            theme_pref=self._theme_pref,
+            tint=self._glass_tint,
+            solid=self._solid_panels,
+            parent=self,
+        )
+        dlg.themePrefChanged.connect(self.set_theme_preference)
+        dlg.glassTintChanged.connect(self.set_glass_tint)
+        dlg.reduceTransparencyChanged.connect(self.set_reduce_transparency)
+        self._settings_dlg = dlg
+        dlg.exec()
+        self._settings_dlg = None
+
+    def open_about_dialog(self) -> None:
+        AboutDialog(self._tokens, self).exec()
+
+    def open_export_dialog(self) -> None:
         if self._analysis is None or self._summary is None:
             return
         if self._export_runner is not None and self._export_runner.is_running:
             return
+
+        dlg = ExportDialog(
+            self._tokens,
+            self._summary,
+            grayscale_default=self._grayscale_default,
+            parent=self,
+        )
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        mode = dlg.selected_mode
+        convert_gray = dlg.convert_grayscale
+        self._grayscale_default = convert_gray
 
         src_dir = str(self._analysis.pdf_path.parent)
         stem = self._analysis.pdf_path.stem
         color_out: Path | None = None
         bw_out: Path | None = None
 
-        if save_color and save_bw:
+        if mode == "both":
             folder = QFileDialog.getExistingDirectory(self, "Choose Output Folder", src_dir)
             if not folder:
                 return
@@ -918,13 +1070,13 @@ class PDFSeparatorWindow(QMainWindow):
                 ans = QMessageBox.question(
                     self,
                     "Overwrite Existing Files?",
-                    "The following files already exist in this folder:\n\n"
+                    "The following files already exist:\n\n"
                     + "\n".join(f"• {name}" for name in existing)
                     + "\n\nOverwrite them?",
                 )
                 if ans != QMessageBox.StandardButton.Yes:
                     return
-        elif save_color:
+        elif mode == "color":
             chosen, _ = QFileDialog.getSaveFileName(
                 self,
                 "Save Color Pages PDF",
@@ -934,7 +1086,7 @@ class PDFSeparatorWindow(QMainWindow):
             if not chosen:
                 return
             color_out = Path(chosen)
-        elif save_bw:
+        else:
             chosen, _ = QFileDialog.getSaveFileName(
                 self,
                 "Save B&W Pages PDF",
@@ -945,25 +1097,29 @@ class PDFSeparatorWindow(QMainWindow):
                 return
             bw_out = Path(chosen)
 
-        self.start_export(color_out=color_out, bw_out=bw_out)
+        self.start_export(color_out=color_out, bw_out=bw_out, convert_grayscale=convert_gray)
 
-    def start_export(self, *, color_out: Path | None, bw_out: Path | None) -> None:
+    def start_export(
+        self,
+        *,
+        color_out: Path | None,
+        bw_out: Path | None,
+        convert_grayscale: bool = False,
+    ) -> None:
         if self._analysis is None or self._summary is None:
             return
-        self._btn_save_color.setEnabled(False)
-        self._btn_save_bw.setEnabled(False)
-        self._btn_save_both.setEnabled(False)
-        self._progress_bar.setRange(0, 100)
-        self._progress_bar.setValue(0)
-        self._lbl_progress.setText("Exporting PDF files...")
-        self._progress_row.setVisible(True)
+        self._prog_bar.setRange(0, 100)
+        self._prog_bar.setValue(0)
+        self._lbl_prog.setText("Exporting PDF files…")
+        self._prog_capsule.setVisible(True)
+        self._layout_stage_overlays()
 
         runner = ExportRunner(
             self._analysis.pdf_path,
             self._summary,
             color_output_path=color_out,
             bw_output_path=bw_out,
-            convert_bw_to_grayscale=self._chk_grayscale_bw.isChecked(),
+            convert_bw_to_grayscale=convert_grayscale,
             page_telemetries=self._analysis.pages,
             password=self._analysis.password,
             parent=self,
@@ -982,42 +1138,30 @@ class PDFSeparatorWindow(QMainWindow):
         runner.deleteLater()
 
     def _on_export_progress(self, current: int, total: int, message: str) -> None:
-        self._progress_bar.setValue(int((current / max(total, 1)) * 100))
-        self._lbl_progress.setText(f"{message} ({current}/{total})")
+        self._prog_bar.setValue(int((current / max(total, 1)) * 100))
+        self._lbl_prog.setText(f"{message} ({current}/{total})")
 
     def _on_export_finished(self, result: ExportResult) -> None:
-        self._progress_row.setVisible(False)
-        self._update_export_buttons()
-
+        self._prog_capsule.setVisible(False)
         written: list[str] = []
         target_dir: Path | None = None
         if result.color_path is not None:
-            written.append(f"Color ({result.color_page_count}p): {result.color_path.name}")
+            written.append(f"Color ({result.color_page_count}p)")
             target_dir = result.color_path.parent
         if result.bw_path is not None:
-            gs_note = (
-                f", {result.grayscale_converted_pages} converted to true grayscale"
-                if result.grayscale_converted_pages > 0
-                else ""
-            )
-            written.append(f"B&W ({result.bw_page_count}p{gs_note}): {result.bw_path.name}")
+            written.append(f"B&W ({result.bw_page_count}p)")
             target_dir = result.bw_path.parent
-
         if target_dir is not None:
             self._last_export_dir = target_dir
-            self._btn_open_folder.setVisible(True)
-
-        summary_msg = "Exported " + "  •  ".join(written) if written else "No files were created."
-        self._show_toast(summary_msg, duration_ms=7000)
+        msg = "Exported " + " & ".join(written) if written else "No files were created."
+        self.show_toast(msg, show_folder=(target_dir is not None), duration_ms=5500)
 
     def _on_export_cancelled(self) -> None:
-        self._progress_row.setVisible(False)
-        self._update_export_buttons()
-        self._show_toast("Export cancelled.")
+        self._prog_capsule.setVisible(False)
+        self.show_toast("Export cancelled.")
 
     def _on_export_failed(self, err_msg: str) -> None:
-        self._progress_row.setVisible(False)
-        self._update_export_buttons()
+        self._prog_capsule.setVisible(False)
         QMessageBox.critical(self, "Export Error", f"Failed to save PDF:\n{err_msg}")
 
     def _cancel_active_task(self) -> None:
@@ -1030,23 +1174,15 @@ class PDFSeparatorWindow(QMainWindow):
         if self._last_export_dir is not None and self._last_export_dir.exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._last_export_dir)))
 
-    def _show_toast(self, message: str, duration_ms: int = 4500) -> None:
-        self._lbl_ranges_hint.setText(message)
+    def show_toast(self, message: str, *, show_folder: bool = False, duration_ms: int = 3400) -> None:
+        self._lbl_toast.setText(message)
+        self._btn_toast_folder.setVisible(show_folder)
+        self._toast_box.setVisible(True)
+        self._layout_stage_overlays()
         self._toast_timer.start(duration_ms)
 
-    def _clear_toast(self) -> None:
-        if self._summary is not None:
-            c_rng = self._summary.color_ranges_text
-            b_rng = self._summary.bw_ranges_text
-            if len(c_rng) > 42:
-                c_rng = c_rng[:39] + "..."
-            if len(b_rng) > 42:
-                b_rng = b_rng[:39] + "..."
-            self._lbl_ranges_hint.setText(f"Color: {c_rng}   |   B&W: {b_rng}")
-
-    def show_about_dialog(self) -> None:
-        dlg = AboutGlassDialog(self._theme_mode, self, solid=self._solid_panels)
-        dlg.exec()
+    def _hide_toast(self) -> None:
+        self._toast_box.setVisible(False)
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._preview_timer.stop()
@@ -1057,27 +1193,17 @@ class PDFSeparatorWindow(QMainWindow):
         super().closeEvent(event)
 
 
-def _detect_system_theme() -> str:
-    app = QApplication.instance()
-    if app is not None and hasattr(app, "styleHints"):
-        scheme = app.styleHints().colorScheme()
-        if scheme == Qt.ColorScheme.Dark:
-            return "dark"
-    return "light"
-
-
 def run_app(argv: list[str] | None = None) -> int:
-    """Launch the PySide6 Desktop Liquid Glass application."""
+    """Launch the redesigned PySide6 Desktop Liquid Glass application."""
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(__app_name__)
     app.setApplicationVersion(__version__)
     app.setWindowIcon(create_app_icon())
 
-    win = PDFSeparatorWindow(initial_theme=_detect_system_theme())
+    win = PDFSeparatorWindow(initial_theme="system")
     win.show()
 
-    # Optional CLI file argument: `python gui.py path/to/file.pdf`
     args = argv if argv is not None else sys.argv[1:]
     for arg in args:
         if not arg.startswith("-") and arg.lower().endswith(".pdf"):

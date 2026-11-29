@@ -73,16 +73,19 @@ class PageClassification:
     override: bool | None  # True = forced color, False = forced B&W, None = auto
     paired_with: int | None  # 0-indexed duplex partner if auto-paired into Color
     final_is_color: bool
+    needs_review: bool = False  # True when near-threshold (50%..100% of color limit)
 
     @property
     def badge_kind(self) -> str:
-        """Short semantic badge identifier: 'color', 'bw', 'paired', 'manual_color', 'manual_bw'."""
+        """Semantic badge identifier: 'color', 'bw', 'paired', 'review', 'manual_color', 'manual_bw'."""
         if self.override is True:
             return "manual_color"
         if self.override is False and not self.final_is_color:
             return "manual_bw"
         if self.paired_with is not None and not self.raw_is_color:
             return "paired"
+        if self.needs_review:
+            return "review"
         return "color" if self.final_is_color else "bw"
 
 
@@ -107,6 +110,7 @@ class ClassificationSummary:
     paired_pages: list[int]  # 0-indexed B&W pages pulled into Color due to duplex
     manual_pages: list[int]  # 0-indexed pages with user overrides
     is_double_sided: bool
+    review_pages: list[int] = field(default_factory=list)  # 0-indexed near-threshold B&W pages
 
     @property
     def total_pages(self) -> int:
@@ -283,15 +287,25 @@ def classify_pages(
     bw_pages: list[int] = []
     paired_pages: list[int] = []
     manual_pages: list[int] = []
+    review_pages: list[int] = []
 
+    thr = settings.color_fraction_threshold
     for idx, telemetry in enumerate(pages):
         ov = overrides.get(idx)
         partner = paired_partner.get(idx)
         final_col = base_flags[idx] or (partner is not None)
+        is_review = (
+            ov is None
+            and not final_col
+            and fractions[idx] > 0.0
+            and fractions[idx] >= thr * 0.5
+        )
         if ov is not None:
             manual_pages.append(idx)
         if partner is not None:
             paired_pages.append(idx)
+        if is_review:
+            review_pages.append(idx)
         if final_col:
             color_pages.append(idx)
         else:
@@ -306,6 +320,7 @@ def classify_pages(
                 override=ov,
                 paired_with=partner,
                 final_is_color=final_col,
+                needs_review=is_review,
             )
         )
 
@@ -316,6 +331,7 @@ def classify_pages(
         paired_pages=paired_pages,
         manual_pages=manual_pages,
         is_double_sided=is_double_sided,
+        review_pages=review_pages,
     )
 
 

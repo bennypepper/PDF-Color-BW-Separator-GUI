@@ -14,7 +14,7 @@ from pdf_separator.engine import (
     classify_pages,
     export_split_pdfs,
 )
-from pdf_separator.presets import PRESET_BY_KEY, DetectionSettings
+from pdf_separator.presets import PRESET_ALIASES, PRESET_BY_KEY, DetectionSettings, resolve_preset
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -26,9 +26,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-o", "--out-dir", type=Path, default=None, help="Output directory (defaults to input folder)")
     parser.add_argument(
         "--preset",
-        choices=list(PRESET_BY_KEY.keys()),
+        choices=[*PRESET_BY_KEY.keys(), *PRESET_ALIASES.keys()],
         default="balanced",
-        help="Detection preset (default: balanced)",
+        help="Detection preset: low, balanced, or high (default: balanced)",
     )
     parser.add_argument("--saturation", type=float, default=None, help="Override saturation threshold (0.06..0.80)")
     parser.add_argument("--min-chroma", type=int, default=None, help="Override minimum RGB chroma floor (4..68)")
@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Input PDF not found: {input_path}", file=sys.stderr)
         return 2
 
-    base = PRESET_BY_KEY[args.preset].settings
+    base = resolve_preset(args.preset).settings
     settings = DetectionSettings(
         saturation_threshold=args.saturation if args.saturation is not None else base.saturation_threshold,
         min_chroma=args.min_chroma if args.min_chroma is not None else base.min_chroma,

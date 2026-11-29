@@ -8,15 +8,13 @@ Developed by **Benny Pepper** with a desktop Liquid Glass interface (Light & Dar
 
 ## Highlights (v3.0)
 
-- **Desktop Liquid Glass Workbench (Light & Dark Mode)**: Squarish native desktop panels with live backdrop-blurred frost, neutral white specular rims, scroll-edge fades, and WCAG AA+ legibility.
-- **Visual Page Thumbnail Grid**: Virtualized thumbnail view of every page with filter tabs (`All`, `Color`, `B&W`, `Paired`, `Manual`), clear status badges, and native drag-and-drop anywhere on the window.
-- **Live Page Inspector & Color Pixel Heatmap**: Click any page to inspect it at high resolution and toggle **"Highlight detected color pixels"** to see the exact pixels triggering color detection (e.g., real charts vs. tiny blue hyperlinks).
-- **1-Click Per-Page Manual Overrides**: Double-click any page thumbnail, click its badge, press `Space`, or right-click to force a page between Color and B&W.
-- **Instant (<5 ms) Sensitivity Presets & Stepped Controls**: Pre-computed 2D `(chroma x saturation)` page histograms let you switch between `High`, `Balanced`, and `Strict` presets or adjust stepped sliders with visible tick lines and step labels without re-rendering the PDF.
-- **Noise-Resistant Color Detection**: Combines HSV saturation with a calibrated minimum RGB chroma floor so near-black JPEG compression fringes and warm off-white paper scans are never falsely billed as color.
-- **2-Sided (Duplex) Sheet Pairing**: Keeps front and back pages of the same physical sheet together in the Color batch, with clear `PAIRED` badges showing the linked partner page.
-- **True Grayscale B&W Export & Copyable Print Ranges**: Copy compact ranges (`1-4, 6-30, 37`) directly into print dialogs, or export optimized split PDFs with optional DeviceGray conversion for tinted/overridden B&W pages.
-- **Thread-Safe Multi-Core Scanning & Encrypted PDF Support**: Uses `ProcessPoolExecutor` with per-worker PyMuPDF document handles, live progress with cancellation, and password prompt support for protected PDFs.
+- **Floating Liquid Glass Controls (Light, Dark & System Auto)**: Floating capsule toolbar, floating bottom summary & zoom capsules, and resizable floating 2-tab Inspector (`Page` / `Document`) live-blur and refract scrolling PDF pages passing underneath, with an in-app **Glass appearance** (`Clear` to `Tinted`) slider and **Reduce transparency** toggle in `Settings`.
+- **Clean Non-Glass Page Grid**: Full-width responsive even-column thumbnail grid with dashed duplex sheet connectors, unmarked quiet B&W pages, spectrum-dot Color badges, link badges for two-sided pairs, and a live thumbnail-size slider.
+- **Near-Threshold Review Detection**: Automatically flags B&W pages containing faint or borderline color (`50%` to `100%` of your color area limit) with an amber **Review** pill so you never miss a subtle diagram before printing.
+- **Large Page Inspector & Color Pixel Highlight**: Click any page for a full-width preview (double-click or press `Space` for a full-height lightbox), toggle **Highlight color** to inspect exact triggering pixels, and override any page with `Auto` / `Color` / `B&W`.
+- **Instant (<5 ms) Color Detection Presets & Advanced Sliders**: Pre-computed 2D `(chroma x saturation)` page histograms let you switch between `Low`, `Balanced`, and `High` presets (or tune `Minimum color area`, `Minimum saturation`, and `Ignore faint color`) without re-rendering the PDF.
+- **Unified Export Dialog & Copyable Print Ranges**: Click the bottom summary pill or `Copy` menu to copy compact ranges (`1-30, 37-38`), or open `Export...` (`Ctrl+E`) to export `Both files`, `Color only`, or `B&W only` with optional true DeviceGray grayscale conversion.
+- **Thread-Safe Multi-Core Scanning & Encrypted PDF Support**: Uses `ProcessPoolExecutor` with per-worker PyMuPDF document handles, cancellable progress, and password prompt support for protected PDFs.
 
 ---
 
@@ -61,24 +59,26 @@ python main.py locked.pdf --single-sided --password "my-password"
 
 ---
 
-## Sensitivity Presets & Stepped Parameters
+## Sensitivity Presets & Advanced Parameters
 
-| Preset | Saturation | Min RGB Chroma Floor | Min Color Area | Best For |
+| Preset | Minimum Saturation | Ignore Faint Color (Min Chroma) | Minimum Color Area | Best For |
 | :--- | :---: | :---: | :---: | :--- |
-| **High** | `14%` | `12 / 255` | `0.03%` | Catching 1-pixel blue hyperlinks, tiny stamps, and subtle pastel highlights. |
-| **Balanced** *(Default)* | `24%` | `20 / 255` | `0.10%` | Standard reports, textbooks, charts, photos, and colored headers while filtering JPEG noise. |
-| **Strict** | `44%` | `36 / 255` | `0.35%` | Ignoring soft pastels, cream/warm paper tints, watermarks, and small corner logos. |
+| **Low** | `44%` | `36 / 255` | `0.35%` | Finds fewer pages; ignores pastels, warm paper tints, and small corner logos. |
+| **Balanced** *(Default)* | `24%` | `20 / 255` | `0.10%` | Good for charts, photos, and colored headings while filtering JPEG noise. |
+| **High** | `14%` | `12 / 255` | `0.01%` | Finds more pages, including thin blue hyperlinks, stamps, and subtle highlights. |
 
-Fine-tune all three parameters live using the stepped sliders in the right-hand Inspector panel. Every adjustment reclassifies the entire document instantaneously.
+Fine-tune all three parameters live inside the **Document** tab -> **Advanced** disclosure. Every adjustment reclassifies the entire document instantaneously.
 
 ---
 
 ## Keyboard Shortcuts
 
-- `Space` or **Double-Click** on a thumbnail: Toggle selected page between Color and B&W
-- **Click Badge** (`COLOR` / `B&W` / `PAIRED`): Quick toggle override
-- **Right-Click** on a thumbnail: Force Color, Force B&W, Reset to Auto, or Reset All Overrides
-- **Drag & Drop**: Drop any `.pdf` file anywhere on the window to analyze it
+- `Ctrl+O`: Open PDF
+- `Ctrl+E`: Open Export dialog
+- `Space` or **Double-Click** on a page/preview: Open full-height large page preview
+- `Left` / `Right` / `Up` / `Down`: Navigate pages in the grid
+- **Right-Click** on a page thumbnail: Quick `Enlarge`, `Auto`, `Color`, `B&W`, or `Clear All Page Edits`
+- **Drag & Drop**: Drop any `.pdf` file anywhere in the window to analyze it
 
 ---
 

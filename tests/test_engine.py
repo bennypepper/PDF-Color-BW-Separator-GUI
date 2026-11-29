@@ -197,6 +197,28 @@ def test_encrypted_pdf_handling(tmp_path: Path) -> None:
     assert unlocked.total_pages == 6
 
 
+def test_near_threshold_review_detection(tmp_path: Path) -> None:
+    """Pages with color in [0.5*limit, limit) are flagged as needs_review."""
+    doc = fitz.open()
+    p1 = doc.new_page(width=400, height=560)
+    # Small vivid blue rectangle covering ~0.07% of page area (below 0.10% limit, above 0.05%)
+    p1.draw_rect(fitz.Rect(40, 40, 56, 50), fill=(0.08, 0.42, 0.90), color=None)
+    path = tmp_path / "near_thresh.pdf"
+    doc.save(str(path))
+    doc.close()
+
+    analysis = analyze_pdf(path, render_thumbnails=False, max_workers=1)
+    summary = classify_pages(
+        analysis.pages,
+        PRESET_BY_KEY["balanced"].settings,
+        is_double_sided=False,
+    )
+    assert summary.color_pages == []
+    assert summary.review_pages == [0]
+    assert summary.pages[0].needs_review is True
+    assert summary.pages[0].badge_kind == "review"
+
+
 def test_render_page_preview_and_heatmap_overlay(tmp_path: Path) -> None:
     pdf_path = _create_synthetic_pdf(tmp_path / "preview.pdf")
     s = DetectionSettings()
