@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="docs/screenshots/workbench.png" alt="PDF Color and B&W Separator page inspector in light mode" width="49%" />
+  <img src="docs/screenshots/dark.png" alt="PDF Color and B&W Separator document settings in dark mode" width="49%" />
+</p>
+
 # PDF Color & Black-and-White Separator
 
 A high-performance desktop GUI and CLI application for inspecting PDF documents, accurately differentiating color pages from black-and-white (grayscale) pages across CPU cores, and exporting clean split PDFs or print-ready page ranges.
